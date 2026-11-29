@@ -1,0 +1,236 @@
+import { useState } from 'react'
+import {
+  ArrowRight, CalendarDays, HeartHandshake, Home, LogOut, Mail, ShieldCheck, Sparkles, Wallet,
+} from 'lucide-react'
+import {
+  createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword,
+  updateProfile,
+} from 'firebase/auth'
+import { auth, create, getInvite, makeCode, patch, stamp, write } from '../firebase/app'
+import { Button, Field, Input, useToast } from '../components/UI'
+
+function Brand() {
+  return (
+    <div className="auth-art__brand">
+      <span className="brand__mark"><Home size={19} /></span>
+      <span>
+        <span className="brand__name" style={{ display: 'block' }}>OURSPACE</span>
+        <span className="brand__tag">A shared life, beautifully organised</span>
+      </span>
+    </div>
+  )
+}
+
+const features = [
+  { icon: CalendarDays, label: 'A calendar you both can rely on' },
+  { icon: Wallet, label: 'Money, budgets and goals in one place' },
+  { icon: HeartHandshake, label: 'Little notes that make everyday better' },
+]
+
+function friendlyError(err) {
+  switch (err?.code) {
+    case 'auth/unauthorized-domain':
+      return 'Add drecosta.github.io to Firebase → Authentication → Settings → Authorized domains, then try again.'
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is switched off. Enable it in Firebase → Authentication → Sign-in method.'
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+      return 'That email or password is incorrect.'
+    case 'auth/user-not-found':
+      return 'No account exists for that email yet. Create one first.'
+    case 'auth/email-already-in-use':
+      return 'That email already has an account. Sign in instead.'
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Wait a little and try again.'
+    case 'auth/network-request-failed':
+      return 'Network error. Check your connection and try again.'
+    default:
+      return err?.message || 'Something went wrong'
+  }
+}
+
+export function AuthScreen() {
+  const [mode, setMode] = useState('login')
+  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const toast = useToast()
+  const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }))
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setError('')
+    if (!form.email.trim() || !/^\S+@\S+\.\S+$/.test(form.email)) { setError('Enter a valid email address'); return }
+    if (mode === 'forgot') {
+      setBusy(true)
+      try { await sendPasswordResetEmail(auth, form.email.trim()); setSent(true) }
+      catch (err) { setError(friendlyError(err)) }
+      finally { setBusy(false) }
+      return
+    }
+    if (!form.password) { setError('Enter your password'); return }
+    if (mode === 'register') {
+      if (form.name.trim().length < 2) { setError('Enter your name'); return }
+      if (form.password.length < 6) { setError('Use at least 6 characters for your password'); return }
+      if (form.password !== form.confirm) { setError('Passwords do not match'); return }
+    }
+    setBusy(true)
+    try {
+      if (mode === 'register') {
+        const credential = await createUserWithEmailAndPassword(auth, form.email.trim(), form.password)
+        await updateProfile(credential.user, { displayName: form.name.trim() })
+        await write(`users/${credential.user.uid}`, {
+          name: form.name.trim(), email: form.email.trim(), photoURL: '',
+          householdId: null, createdAt: stamp(),
+          preferences: { theme: 'light', notifications: true, currency: 'ZAR', accent: 'sage' },
+        })
+        toast('Welcome to Ourspace')
+      } else {
+        await signInWithEmailAndPassword(auth, form.email.trim(), form.password)
+      }
+    } catch (err) {
+      setError(friendlyError(err))
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="auth-screen">
+      <aside className="auth-art">
+        <Brand />
+        <div>
+          <h2>Your home life,<br />beautifully organised.</h2>
+          <p>One quiet place for the two of you to plan, remember, budget and share the everyday.</p>
+        </div>
+        <div className="auth-art__features">
+          {features.map(({ icon: Icon, label }) => (
+            <div className="auth-art__feature" key={label}><span><Icon size={15} /></span>{label}</div>
+          ))}
+        </div>
+      </aside>
+      <main className="auth-panel">
+        <div className="auth-card">
+          <span className="brand__mark" style={{ marginBottom: 22 }}><Sparkles size={19} /></span>
+          <h1>{mode === 'register' ? 'Create your space' : mode === 'forgot' ? 'Reset password' : 'Welcome back'}</h1>
+          <p>{mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in.' : 'Sign in to see what the two of you have planned.'}</p>
+          {error && <div className="auth-error">{error}</div>}
+          {sent && <div className="auth-note">Check your inbox for the password reset link.</div>}
+          <form onSubmit={submit}>
+            {mode === 'register' && (
+              <Field label="Your name" required><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="First name" autoComplete="given-name" /></Field>
+            )}
+            <Field label="Email address" required><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@example.com" autoComplete="email" /></Field>
+            {mode !== 'forgot' && (
+              <Field label="Password" required><Input type="password" value={form.password} onChange={(e) => set('password', e.target.value)} placeholder="••••••••" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></Field>
+            )}
+            {mode === 'register' && (
+              <Field label="Confirm password" required><Input type="password" value={form.confirm} onChange={(e) => set('confirm', e.target.value)} placeholder="••••••••" autoComplete="new-password" /></Field>
+            )}
+            <Button type="submit" className="btn--block" disabled={busy} icon={ArrowRight}>
+              {busy ? 'One moment…' : mode === 'register' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
+            </Button>
+          </form>
+          <div className="auth-switch">
+            {mode === 'login' && <>New here? <button type="button" onClick={() => { setMode('register'); setError('') }}>Create an account</button><br /><button type="button" onClick={() => { setMode('forgot'); setError('') }}>Forgot password?</button></>}
+            {mode !== 'login' && <><button type="button" onClick={() => { setMode('login'); setError(''); setSent(false) }}>Back to sign in</button></>}
+          </div>
+          <div className="auth-note"><ShieldCheck size={14} style={{ verticalAlign: -3, marginRight: 5 }} />Private by design — only the two members of your household can see your space.</div>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export function HouseholdSetup({ user, profile, onLogout }) {
+  const [choice, setChoice] = useState(null)
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
+
+  const finish = async (householdId, householdName, role = 'member') => {
+    await patch(`users/${user.uid}`, { householdId, displayName: profile?.name || user.displayName || '' })
+    await patch(`households/${householdId}/members/${user.uid}`, {
+      uid: user.uid, name: profile?.name || user.displayName || 'Member',
+      email: user.email, photoURL: profile?.photoURL || '', role,
+      joinedAt: stamp(),
+    })
+    toast(`Welcome to ${householdName}`)
+  }
+
+  const createHousehold = async (event) => {
+    event.preventDefault()
+    if (name.trim().length < 2) { setError('Give your household a name'); return }
+    setBusy(true)
+    setError('')
+    try {
+      const inviteCode = makeCode()
+      const id = await create('households', {
+        name: name.trim(), inviteCode, createdBy: user.uid, createdAt: stamp(),
+      })
+      await write(`inviteCodes/${inviteCode}`, { householdId: id, name: name.trim(), seats: 1, createdAt: stamp() })
+      await finish(id, name.trim(), 'owner')
+    } catch (err) { setError(err?.message || 'Could not create your household') }
+    finally { setBusy(false) }
+  }
+
+  const joinHousehold = async (event) => {
+    event.preventDefault()
+    if (code.trim().length < 6) { setError('Enter the 6-character invitation code'); return }
+    setBusy(true)
+    setError('')
+    try {
+      const normalized = code.trim().toUpperCase()
+      const invite = await getInvite(normalized)
+      const inviteData = invite.val()
+      if (!inviteData?.householdId) { setError('No household found with that code'); setBusy(false); return }
+      if (Number(inviteData.seats || 1) >= 2) { setError('This household already has two members'); setBusy(false); return }
+      await finish(inviteData.householdId, inviteData.name || 'your household')
+    } catch (err) { setError(err?.code === 'PERMISSION_DENIED' ? 'This household is full or the code is no longer valid' : err?.message || 'Could not join the household') }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div className="auth-screen">
+      <aside className="auth-art">
+        <Brand />
+        <div><h2>Two people.<br />One shared space.</h2><p>Create your household, then invite your partner with a private six-character code.</p></div>
+        <div className="auth-art__features">{features.map(({ icon: Icon, label }) => <div className="auth-art__feature" key={label}><span><Icon size={15} /></span>{label}</div>)}</div>
+      </aside>
+      <main className="auth-panel">
+        <div className="auth-card">
+          <span className="brand__mark" style={{ marginBottom: 22 }}><Home size={19} /></span>
+          <h1>Set up your household</h1>
+          <p>Signed in as {profile?.name || user.email}. One of you creates the space, the other joins with the code.</p>
+          {error && <div className="auth-error">{error}</div>}
+          {!choice && (
+            <div className="setup-choice">
+              <button type="button" className="setup-choice__button" onClick={() => setChoice('create')}>
+                <span><Home size={18} /></span><span><strong>Create a household</strong><small>I'm the first person in our space</small></span>
+              </button>
+              <button type="button" className="setup-choice__button" onClick={() => setChoice('join')}>
+                <span><Mail size={18} /></span><span><strong>Join with an invite code</strong><small>My partner already set it up</small></span>
+              </button>
+            </div>
+          )}
+          {choice === 'create' && (
+            <form onSubmit={createHousehold}>
+              <Field label="Household name" required><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Our Home" /></Field>
+              <Button type="submit" className="btn--block" disabled={busy}>{busy ? 'Creating…' : 'Create household'}</Button>
+              <Button variant="ghost" className="btn--block" onClick={() => setChoice(null)}>Back</Button>
+            </form>
+          )}
+          {choice === 'join' && (
+            <form onSubmit={joinHousehold}>
+              <Field label="Invitation code" required hint="Six letters and numbers from your partner"><Input className="code-input" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC123" /></Field>
+              <Button type="submit" className="btn--block" disabled={busy}>{busy ? 'Joining…' : 'Join household'}</Button>
+              <Button variant="ghost" className="btn--block" onClick={() => setChoice(null)}>Back</Button>
+            </form>
+          )}
+          <Button variant="ghost" className="btn--block" icon={LogOut} onClick={onLogout}>Sign out</Button>
+        </div>
+      </main>
+    </div>
+  )
+}
