@@ -15,6 +15,60 @@ const ACCENTS = [
   { id: 'rose', label: 'Dusty rose', color: '#c8848e' },
 ]
 
+async function copyText(value) {
+  if (!value) return false
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch { /* try the fallback below */ }
+  try {
+    const area = document.createElement('textarea')
+    area.value = value
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.top = '-1000px'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.focus()
+    area.select()
+    area.setSelectionRange(0, value.length)
+    const copied = document.execCommand('copy')
+    document.body.removeChild(area)
+    return copied
+  } catch { return false }
+}
+
+const DB_RULES = `{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "inviteCodes": {
+      ".read": "auth != null",
+      "$code": { ".write": "auth != null && !data.exists()" }
+    },
+    "households": {
+      "$householdId": {
+        ".read": "auth != null && root.child('households/' + $householdId + '/members/' + auth.uid).exists()",
+        ".write": "auth != null && (!data.exists() || root.child('households/' + $householdId + '/members/' + auth.uid).exists())",
+        "members": {
+          "$uid": {
+            ".read": "auth != null && ($uid == auth.uid || root.child('households/' + $householdId + '/members/' + auth.uid).exists())",
+            ".write": "auth != null && $uid == auth.uid && (!data.exists() || data.child('uid').val() == auth.uid)"
+          }
+        }
+      }
+    }
+  }
+}`
+
 export default function Settings() {
   const { me, partner, household, householdId, data, setTheme } = useApp()
   const toast = useToast()
@@ -57,8 +111,15 @@ export default function Settings() {
   }
 
   const copyCode = async () => {
-    try { await navigator.clipboard.writeText(household?.inviteCode || ''); toast('Invite code copied') }
-    catch { toast('Select the code to copy it', 'info') }
+    const code = household?.inviteCode || ''
+    if (!code) { toast('Invite code is still loading — see Database setup below', 'info'); return }
+    const copied = await copyText(code)
+    toast(copied ? 'Invite code copied' : 'Could not copy — tap the code and copy it manually', copied ? 'success' : 'info')
+  }
+
+  const copyRules = async () => {
+    const copied = await copyText(DB_RULES)
+    toast(copied ? 'Database rules copied' : 'Select the rules and copy them manually', copied ? 'success' : 'info')
   }
 
   const setPref = (key, value) => patch(`users/${me.uid}/preferences`, { [key]: value }).catch((err) => toast(err.message, 'error'))
@@ -116,6 +177,17 @@ export default function Settings() {
         </div>
 
         <div className="stack">
+          <Card title="Database setup" subtitle="One-time fix if changes show permission denied" icon={ShieldCheck}>
+            <details>
+              <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Show the 3-step fix</summary>
+              <div className="stack" style={{ gap: 10, marginTop: 12 }}>
+                <p className="small muted" style={{ lineHeight: 1.6 }}>1. Open the Firebase rules page and sign in. 2. Replace everything there with the rules copied below. 3. Click Publish, then reload OURSPACE.</p>
+                <Button variant="secondary" icon={Copy} onClick={copyRules}>Copy database rules</Button>
+                <a className="btn btn--primary" href="https://console.firebase.google.com/project/share-it-f7896/database/share-it-f7896-default-rtdb/rules" target="_blank" rel="noreferrer">Open Firebase rules</a>
+              </div>
+            </details>
+          </Card>
+
           <Card title="Preferences" subtitle="The little details that make it yours" icon={Palette}>
             <Toggle checked={prefs.theme === 'dark'} onChange={(checked) => { setPref('theme', checked ? 'dark' : 'light'); setTheme(checked ? 'dark' : 'light') }} label="Dark mode" description="A softer look for the evenings" />
             <Toggle checked={prefs.notifications !== false} onChange={(checked) => setPref('notifications', checked)} label="Notifications" description="In-app updates when your partner adds something" />
