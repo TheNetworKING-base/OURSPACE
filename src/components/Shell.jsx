@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Bell, CalendarDays, CheckCheck, Home, ListTodo, LogOut, NotebookPen, Plus,
+  Bell, CalendarDays, CheckCheck, Download, Home, ListTodo, LogOut, NotebookPen, Plus,
   Settings, Sparkles, Wallet,
 } from 'lucide-react'
 import { signOut } from 'firebase/auth'
@@ -57,6 +57,7 @@ export default function Shell({ children }) {
   const { me, partner, household, data, section, navigate, openForm, online } = useApp()
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
+  const [installEvent, setInstallEvent] = useState(null)
   const panelRef = useRef(null)
   const unread = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
 
@@ -66,6 +67,18 @@ export default function Shell({ children }) {
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [notifyOpen])
+
+  useEffect(() => {
+    if (window.matchMedia?.('(display-mode: standalone)').matches) return undefined
+    const onPrompt = (event) => { event.preventDefault(); setInstallEvent(event) }
+    const onInstalled = () => setInstallEvent(null)
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
 
   useEffect(() => { setQuickOpen(false); setNotifyOpen(false) }, [section])
   const today = new Date().toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -101,6 +114,13 @@ export default function Shell({ children }) {
         <header className="topbar">
           <div className="topbar__date"><strong>{today.split(',')[0]}</strong>{today.split(',').slice(1).join(',')}</div>
           <div className="topbar__spacer" />
+          {!online && <span className="topbar__offline">Offline</span>}
+          {installEvent && (
+            <button type="button" className="btn btn--ghost btn--sm topbar__install"
+              onClick={async () => { installEvent.prompt(); await installEvent.userChoice; setInstallEvent(null) }}>
+              <Download size={15} /><span>Install</span>
+            </button>
+          )}
           {partner && (
             <div className="topbar__partners">
               <Avatar name={partner.name} src={partner.photoURL} size={34} online={partnerOnline} />
