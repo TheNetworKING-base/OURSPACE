@@ -18,7 +18,7 @@ export const create = (path, value) => {
   return set(node, value).then(() => node.key)
 }
 export const destroy = (path) => remove(dbRef(path))
-export const listen = (path, callback) => onValue(dbRef(path), callback)
+export const listen = (path, callback, onError) => onValue(dbRef(path), callback, onError)
 export const stamp = () => serverTimestamp()
 export const findByChild = (path, child, value) => get(query(dbRef(path), orderByChild(child), equalTo(value)))
 export const getInvite = (code) => get(dbRef(`inviteCodes/${code}`))
