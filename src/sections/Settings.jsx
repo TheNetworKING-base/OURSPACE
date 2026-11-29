@@ -179,6 +179,15 @@ export default function Settings() {
     finally { setJoining(false) }
   }
 
+  const addPartner = () => {
+    if (!household?.inviteCode) { toast('Invite code is still loading — try again in a moment', 'info'); return }
+    sessionStorage.setItem('ourspace.partnerJoin', JSON.stringify({
+      householdId, inviteCode: household.inviteCode, name: household.name,
+    }))
+    toast('Enter a username and password for the new profile')
+    signOut(auth)
+  }
+
   const setPref = (key, value) => patch(`users/${me.uid}/preferences`, { [key]: value }).catch((err) => toast(err.message, 'error'))
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const memberList = data.members || []
@@ -255,7 +264,12 @@ export default function Settings() {
           <Card title="Your partner" subtitle="A quick look at the other half of your space" icon={Users}>
             {partner ? (
               <div className="row"><Avatar name={partner.name} src={partner.photoURL} size={56} online={partnerOnline} /><div><strong>{partner.name}</strong><p className="small muted">{partner.email}</p><Badge tone={partnerOnline ? 'sage' : 'neutral'}>{partnerOnline ? 'Online now' : 'Away'}</Badge></div></div>
-            ) : <EmptyPartner />}
+            ) : (
+              <div className="stack" style={{ gap: 12 }}>
+                <EmptyPartner />
+                <Button icon={Users} onClick={addPartner}>Add partner profile</Button>
+              </div>
+            )}
           </Card>
 
           {!partner && (
