@@ -17,7 +17,13 @@
     "households": {
       "$householdId": {
         ".read": "auth != null && root.child('households/' + $householdId + '/members/' + auth.uid).exists()",
-        ".write": "auth != null && (!data.exists() || root.child('households/' + $householdId + '/members/' + auth.uid).exists())"
+        ".write": "auth != null && (!data.exists() || root.child('households/' + $householdId + '/members/' + auth.uid).exists())",
+        "members": {
+          "$uid": {
+            ".read": "auth != null && ($uid == auth.uid || root.child('households/' + $householdId + '/members/' + auth.uid).exists())",
+            ".write": "auth != null && $uid == auth.uid && (!data.exists() || data.child('uid').val() == auth.uid)"
+          }
+        }
       }
     }
   }
