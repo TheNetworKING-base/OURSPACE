@@ -144,7 +144,7 @@ function ErrorScreen({ message, onRetry }) {
             <Button className="btn--block" icon={RotateCcw} onClick={onRetry}>Try again</Button>
             <Button variant="secondary" className="btn--block" onClick={() => window.location.reload()}>Reload page</Button>
           </div>
-          <div className="auth-note">On GitHub Pages: add <strong>drecosta.github.io</strong> under Firebase → Authentication → Settings → Authorized domains. Also paste the database rules into Realtime Database → Rules.</div>
+          <div className="auth-note">On GitHub Pages: add <strong>{window.location.hostname}</strong> under Firebase → Authentication → Settings → Authorized domains. Also paste the database rules into Realtime Database → Rules.</div>
         </div>
       </main>
     </div>
