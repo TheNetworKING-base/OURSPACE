@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { auth, listen, setPresence, stamp, write } from '../firebase/app'
+import { auth, listen, read, setPresence, stamp, write } from '../firebase/app'
 import { onAuthStateChanged } from 'firebase/auth'
 import { toList } from './utils'
 
@@ -38,6 +38,29 @@ export function useHouseholdData(householdId) {
     return () => {
       unsubscribes.forEach((unsubscribe) => unsubscribe())
       clearTimeout(timer)
+    }
+  }, [householdId])
+
+  useEffect(() => {
+    if (!householdId) return undefined
+    let active = true
+    const refresh = async () => {
+      const entries = await Promise.all(COLLECTIONS.map(async (key) => {
+        try {
+          const snapshot = await read(`households/${householdId}/${key}`)
+          return [key, toList(snapshot)]
+        } catch { return null }
+      }))
+      if (!active) return
+      const next = {}
+      entries.filter(Boolean).forEach(([key, list]) => { next[key] = list })
+      setData((previous) => ({ ...previous, ...next }))
+      setError('')
+    }
+    window.addEventListener('ourspace:data-changed', refresh)
+    return () => {
+      active = false
+      window.removeEventListener('ourspace:data-changed', refresh)
     }
   }, [householdId])
 
