@@ -11,7 +11,7 @@
     "inviteCodes": {
       ".read": "auth != null",
       "$code": {
-        ".write": "auth != null && !data.exists()"
+        ".write": "auth != null && (!data.exists() || (newData.child('householdId').val() == data.child('householdId').val() && newData.child('name').val() == data.child('name').val()))"
       }
     },
     "households": {
