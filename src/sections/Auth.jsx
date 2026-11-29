@@ -2,11 +2,13 @@ import { useState } from 'react'
 import {
   ArrowRight, CalendarDays, HeartHandshake, Home, LogOut, Mail, ShieldCheck, Sparkles, Wallet,
 } from 'lucide-react'
+import { getApps, initializeApp } from 'firebase/app'
 import {
-  createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword,
-  updateProfile,
+  createUserWithEmailAndPassword, getAuth, sendPasswordResetEmail, signInWithEmailAndPassword,
+  signOut, updateProfile,
 } from 'firebase/auth'
-import { auth, create, getInvite, makeCode, patch, stamp, write } from '../firebase/app'
+import { getDatabase, ref, set, update } from 'firebase/database'
+import { app, auth, create, getInvite, makeCode, patch, stamp, write } from '../firebase/app'
 import { Button, Field, Input, useToast } from '../components/UI'
 
 function Brand() {
@@ -35,11 +37,11 @@ function friendlyError(err) {
       return 'Email/Password sign-in is switched off. Enable it in Firebase → Authentication → Sign-in method.'
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
-      return 'That email or password is incorrect.'
+      return 'That username/email or password is incorrect.'
     case 'auth/user-not-found':
-      return 'No account exists for that email yet. Create one first.'
+      return 'No account exists for those details yet. Create one first.'
     case 'auth/email-already-in-use':
-      return 'That email already has an account. Sign in instead.'
+      return 'That username/email already has an account. Sign in instead.'
     case 'auth/too-many-requests':
       return 'Too many attempts. Wait a little and try again.'
     case 'auth/network-request-failed':
@@ -49,8 +51,23 @@ function friendlyError(err) {
   }
 }
 
+const JOIN_KEY = 'ourspace.partnerJoin'
+
+const readJoin = () => {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(JOIN_KEY) || 'null')
+    return value?.householdId && value?.inviteCode ? value : null
+  } catch { return null }
+}
+
+const usernameToEmail = (username) => {
+  const slug = username.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'member'
+  return `${slug}@ourspace.app`
+}
+
 export function AuthScreen() {
-  const [mode, setMode] = useState('login')
+  const [join] = useState(readJoin)
+  const [mode, setMode] = useState(join ? 'partner' : 'login')
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,7 +78,8 @@ export function AuthScreen() {
   const submit = async (event) => {
     event.preventDefault()
     setError('')
-    if (!form.email.trim() || !/^\S+@\S+\.\S+$/.test(form.email)) { setError('Enter a valid email address'); return }
+    const isPartner = mode === 'partner'
+    if (!isPartner && mode !== 'forgot' && (!form.email.trim() || !/^\S+@\S+\.\S+$/.test(form.email))) { setError('Enter a valid email address'); return }
     if (mode === 'forgot') {
       setBusy(true)
       try { await sendPasswordResetEmail(auth, form.email.trim()); setSent(true) }
@@ -70,14 +88,35 @@ export function AuthScreen() {
       return
     }
     if (!form.password) { setError('Enter your password'); return }
-    if (mode === 'register') {
-      if (form.name.trim().length < 2) { setError('Enter your name'); return }
+    if (mode === 'register' || isPartner) {
+      if (form.name.trim().length < 2) { setError(isPartner ? 'Enter a username' : 'Enter your name'); return }
       if (form.password.length < 6) { setError('Use at least 6 characters for your password'); return }
-      if (form.password !== form.confirm) { setError('Passwords do not match'); return }
+      if (mode === 'register' && form.password !== form.confirm) { setError('Passwords do not match'); return }
     }
     setBusy(true)
     try {
-      if (mode === 'register') {
+      if (isPartner) {
+        const username = form.name.trim()
+        const email = usernameToEmail(username)
+        const partnerApp = getApps().find((item) => item.name === 'partnerSetup') || initializeApp(app.options, 'partnerSetup')
+        const setupAuth = getAuth(partnerApp)
+        const setupDb = getDatabase(partnerApp)
+        await signOut(setupAuth).catch(() => {})
+        const credential = await createUserWithEmailAndPassword(setupAuth, email, form.password)
+        const uid = credential.user.uid
+        await updateProfile(credential.user, { displayName: username })
+        await set(ref(setupDb, `users/${uid}`), {
+          name: username, email: '', photoURL: '', householdId: join.householdId, createdAt: stamp(),
+          preferences: { theme: 'light', notifications: true, currency: 'ZAR', accent: 'sage' },
+        })
+        await update(ref(setupDb, `households/${join.householdId}/members/${uid}`), {
+          uid, name: username, email: '', photoURL: '', role: 'member', joinedAt: stamp(),
+        })
+        await update(ref(setupDb, `inviteCodes/${join.inviteCode}`), { seats: 2 }).catch(() => {})
+        await signInWithEmailAndPassword(auth, email, form.password)
+        sessionStorage.removeItem(JOIN_KEY)
+        toast(`Welcome to ${join.name || 'your household'}`)
+      } else if (mode === 'register') {
         const credential = await createUserWithEmailAndPassword(auth, form.email.trim(), form.password)
         await updateProfile(credential.user, { displayName: form.name.trim() })
         await write(`users/${credential.user.uid}`, {
@@ -87,10 +126,13 @@ export function AuthScreen() {
         })
         toast('Welcome to Ourspace')
       } else {
-        await signInWithEmailAndPassword(auth, form.email.trim(), form.password)
+        const email = form.email.includes('@') ? form.email.trim() : usernameToEmail(form.email.trim())
+        await signInWithEmailAndPassword(auth, email, form.password)
       }
     } catch (err) {
-      setError(friendlyError(err))
+      setError(isPartner && err?.code === 'auth/email-already-in-use' ? 'That username is already taken'
+        : mode === 'login' && !form.email.includes('@') && err?.code === 'auth/user-not-found' ? 'No account with that username yet'
+        : friendlyError(err))
     } finally { setBusy(false) }
   }
 
@@ -111,15 +153,15 @@ export function AuthScreen() {
       <main className="auth-panel">
         <div className="auth-card">
           <span className="brand__mark" style={{ marginBottom: 22 }}><Sparkles size={19} /></span>
-          <h1>{mode === 'register' ? 'Create your space' : mode === 'forgot' ? 'Reset password' : 'Welcome back'}</h1>
-          <p>{mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in.' : 'Sign in to see what the two of you have planned.'}</p>
+          <h1>{mode === 'partner' ? 'Add your profile' : mode === 'register' ? 'Create your space' : mode === 'forgot' ? 'Reset password' : 'Welcome back'}</h1>
+          <p>{mode === 'partner' ? `Joining ${join?.name || 'your partner’s space'} — just a username and password.` : mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in.' : 'Sign in to see what the two of you have planned.'}</p>
           {error && <div className="auth-error">{error}</div>}
           {sent && <div className="auth-note">Check your inbox for the password reset link.</div>}
           <form onSubmit={submit}>
-            {mode === 'register' && (
-              <Field label="Your name" required><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="First name" autoComplete="given-name" /></Field>
+            {(mode === 'register' || mode === 'partner') && (
+              <Field label={mode === 'partner' ? 'Username' : 'Your name'} required><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={mode === 'partner' ? 'Your username' : 'First name'} autoComplete="given-name" /></Field>
             )}
-            <Field label="Email address" required><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@example.com" autoComplete="email" /></Field>
+            {mode !== 'partner' && <Field label="Email address" required><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@example.com" autoComplete="email" /></Field>}
             {mode !== 'forgot' && (
               <Field label="Password" required><Input type="password" value={form.password} onChange={(e) => set('password', e.target.value)} placeholder="••••••••" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></Field>
             )}
@@ -127,12 +169,13 @@ export function AuthScreen() {
               <Field label="Confirm password" required><Input type="password" value={form.confirm} onChange={(e) => set('confirm', e.target.value)} placeholder="••••••••" autoComplete="new-password" /></Field>
             )}
             <Button type="submit" className="btn--block" disabled={busy} icon={ArrowRight}>
-              {busy ? 'One moment…' : mode === 'register' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
+              {busy ? 'One moment…' : mode === 'partner' ? 'Add profile' : mode === 'register' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
             </Button>
           </form>
           <div className="auth-switch">
-            {mode === 'login' && <>New here? <button type="button" onClick={() => { setMode('register'); setError('') }}>Create an account</button><br /><button type="button" onClick={() => { setMode('forgot'); setError('') }}>Forgot password?</button></>}
-            {mode !== 'login' && <><button type="button" onClick={() => { setMode('login'); setError(''); setSent(false) }}>Back to sign in</button></>}
+            {mode === 'login' && <>New here? <button type="button" onClick={() => { setMode('register'); setError('') }}>Create an account</button><br /><button type="button" onClick={() => { setMode('forgot'); setError('') }}>Forgot password?</button><br /><span className="small muted">Your partner? Sign in with your username too.</span></>}
+            {mode === 'partner' && <><button type="button" onClick={() => { sessionStorage.removeItem(JOIN_KEY); setMode('login'); setError('') }}>Cancel and sign in instead</button></>}
+            {mode !== 'login' && mode !== 'partner' && <><button type="button" onClick={() => { setMode('login'); setError(''); setSent(false) }}>Back to sign in</button></>}
           </div>
           <div className="auth-note"><ShieldCheck size={14} style={{ verticalAlign: -3, marginRight: 5 }} />Private by design — only the two members of your household can see your space.</div>
         </div>
