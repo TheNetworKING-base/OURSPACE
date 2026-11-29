@@ -30,7 +30,7 @@ const features = [
 function friendlyError(err) {
   switch (err?.code) {
     case 'auth/unauthorized-domain':
-      return 'Add drecosta.github.io to Firebase → Authentication → Settings → Authorized domains, then try again.'
+      return `Add ${window.location.hostname} to Firebase → Authentication → Settings → Authorized domains, then try again.`
     case 'auth/operation-not-allowed':
       return 'Email/Password sign-in is switched off. Enable it in Firebase → Authentication → Sign-in method.'
     case 'auth/invalid-credential':
