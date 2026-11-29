@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bell, CalendarDays, CheckCheck, Download, Home, ListTodo, LogOut, NotebookPen, Plus,
-  Settings, Sparkles, Wallet,
+  RefreshCw, Settings, Sparkles, Wallet,
 } from 'lucide-react'
 import { signOut } from 'firebase/auth'
 import { auth, patch } from '../firebase/app'
@@ -127,6 +127,7 @@ export default function Shell({ children }) {
               <div><strong>{partner.name}</strong><small>{partnerOnline ? 'Online now' : 'Away'}</small></div>
             </div>
           )}
+          <IconButton icon={RefreshCw} label="Sync now" onClick={() => window.dispatchEvent(new Event('ourspace:data-changed'))} />
           <div style={{ position: 'relative' }} ref={panelRef}>
             <IconButton icon={Bell} label="Notifications" className={`notification-btn ${notifyOpen ? 'is-active' : ''}`} onClick={() => setNotifyOpen((open) => !open)} />
             {unread > 0 && <i />}
