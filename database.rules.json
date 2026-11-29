@@ -1,0 +1,24 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "inviteCodes": {
+      ".read": "auth != null",
+      "$code": {
+        ".write": "auth != null && !data.exists()"
+      }
+    },
+    "households": {
+      "$householdId": {
+        ".read": "auth != null && root.child('households/' + $householdId + '/members/' + auth.uid).exists()",
+        ".write": "auth != null && (!data.exists() || root.child('households/' + $householdId + '/members/' + auth.uid).exists())"
+      }
+    }
+  }
+}
