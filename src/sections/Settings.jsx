@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Copy, KeyRound, LogOut, Palette, ShieldCheck, UserRound, Users, Bell, Home as HomeIcon } from 'lucide-react'
 import { updatePassword, signOut } from 'firebase/auth'
-import { auth, patch } from '../firebase/app'
+import { auth, destroy, getInvite, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
 import { relativeTime } from '../lib/utils'
 import {
@@ -52,7 +52,7 @@ const DB_RULES = `{
     },
     "inviteCodes": {
       ".read": "auth != null",
-      "$code": { ".write": "auth != null && !data.exists()" }
+      "$code": { ".write": "auth != null && (!data.exists() || (newData.child('householdId').val() == data.child('householdId').val() && newData.child('name').val() == data.child('name').val()))" }
     },
     "households": {
       "$householdId": {
@@ -75,6 +75,8 @@ export default function Settings() {
   const [profile, setProfile] = useState({ name: '', photoURL: '', accent: 'sage' })
   const [householdName, setHouseholdName] = useState('')
   const [password, setPassword] = useState({ next: '', confirm: '' })
+  const [joinCode, setJoinCode] = useState('')
+  const [joining, setJoining] = useState(false)
   const [saving, setSaving] = useState(false)
   const prefs = me?.preferences || {}
 
@@ -122,6 +124,61 @@ export default function Settings() {
     toast(copied ? 'Database rules copied' : 'Select the rules and copy them manually', copied ? 'success' : 'info')
   }
 
+  const uploadPhoto = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          const image = new Image()
+          image.onload = () => {
+            const size = 256
+            const canvas = document.createElement('canvas')
+            canvas.width = size
+            canvas.height = size
+            const ctx = canvas.getContext('2d')
+            const scale = Math.max(size / image.width, size / image.height)
+            const width = image.width * scale
+            const height = image.height * scale
+            ctx.drawImage(image, (size - width) / 2, (size - height) / 2, width, height)
+            resolve(canvas.toDataURL('image/jpeg', 0.82))
+          }
+          image.onerror = reject
+          image.src = reader.result
+        }
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      setProfile((current) => ({ ...current, photoURL: dataUrl }))
+      toast('Photo ready — tap Save profile')
+    } catch { toast('Could not read that image', 'error') }
+  }
+
+  const joinPartner = async (event) => {
+    event.preventDefault()
+    const code = joinCode.trim().toUpperCase()
+    if (code.length < 6) { toast('Enter the 6-character invite code', 'error'); return }
+    setJoining(true)
+    try {
+      const invite = (await getInvite(code)).val()
+      if (!invite?.householdId) { toast('No household found with that code', 'error'); return }
+      if (Number(invite.seats || 1) >= 2) { toast('That household already has two members', 'error'); return }
+      if (householdId && householdId !== invite.householdId) {
+        await destroy(`households/${householdId}/members/${me.uid}`).catch(() => {})
+      }
+      await patch(`users/${me.uid}`, { householdId: invite.householdId })
+      await patch(`households/${invite.householdId}/members/${me.uid}`, {
+        uid: me.uid, name: me.name || 'Member', email: me.email || '', photoURL: me.photoURL || '',
+        role: 'member', joinedAt: stamp(),
+      })
+      await patch(`inviteCodes/${code}`, { seats: 2 }).catch(() => {})
+      toast('Joined — reloading your space…')
+      setTimeout(() => window.location.reload(), 800)
+    } catch (err) { toast(err?.message || 'Could not join that household', 'error') }
+    finally { setJoining(false) }
+  }
+
   const setPref = (key, value) => patch(`users/${me.uid}/preferences`, { [key]: value }).catch((err) => toast(err.message, 'error'))
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const memberList = data.members || []
@@ -138,7 +195,8 @@ export default function Settings() {
             </div>
             <form onSubmit={saveProfile} className="form-grid">
               <Field label="Display name" required><Input value={profile.name} onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))} /></Field>
-              <Field label="Profile picture URL" hint="Paste a link to a square image"><Input value={profile.photoURL} onChange={(e) => setProfile((p) => ({ ...p, photoURL: e.target.value }))} placeholder="https://…" /></Field>
+              <Field label="Profile picture URL" hint="Use a direct image link (ending in .jpg / .png)"><Input value={profile.photoURL} onChange={(e) => setProfile((p) => ({ ...p, photoURL: e.target.value }))} placeholder="https://…" /></Field>
+              <div className="field field--full"><label className="field__label" htmlFor="photo-upload">Or upload a photo</label><input id="photo-upload" className="input" type="file" accept="image/*" onChange={uploadPhoto} /><span className="field__hint">Uploaded photos are resized and saved with your profile.</span></div>
               <div className="field field--full"><span className="field__label">Accent colour</span><div className="field-row">{ACCENTS.map((accent) => <button type="button" key={accent.id} className={`swatch ${profile.accent === accent.id ? 'is-selected' : ''}`} style={{ background: accent.color }} onClick={() => setProfile((p) => ({ ...p, accent: accent.id }))} aria-label={accent.label} title={accent.label} />)}</div></div>
               <div className="field--full"><Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</Button></div>
             </form>
@@ -199,6 +257,15 @@ export default function Settings() {
               <div className="row"><Avatar name={partner.name} src={partner.photoURL} size={56} online={partnerOnline} /><div><strong>{partner.name}</strong><p className="small muted">{partner.email}</p><Badge tone={partnerOnline ? 'sage' : 'neutral'}>{partnerOnline ? 'Online now' : 'Away'}</Badge></div></div>
             ) : <EmptyPartner />}
           </Card>
+
+          {!partner && (
+            <Card title="Join your partner" subtitle="Have a code from them? Add it here" icon={Users}>
+              <form onSubmit={joinPartner} className="stack" style={{ gap: 10 }}>
+                <Field label="Invite code" hint="Six characters, from their Settings page"><input className="input code-input" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="ABC234" maxLength={6} autoCapitalize="characters" spellCheck={false} /></Field>
+                <Button type="submit" disabled={joining}>{joining ? 'Joining…' : 'Join household'}</Button>
+              </form>
+            </Card>
+          )}
 
           <Card title="About OURSPACE" subtitle="A private digital home for two" icon={Bell}>
             <p className="small muted" style={{ lineHeight: 1.7 }}>Your data lives in a private household in Firebase Realtime Database. Only the two members of this household can see it. Changes sync live between your devices.</p>
