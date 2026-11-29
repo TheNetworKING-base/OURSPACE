@@ -165,10 +165,12 @@ export function ProgressBar({ value, color, label, tone = 'sage', height = 8 }) 
 }
 
 export function Avatar({ name = '', src, size = 36, color, online, className = '' }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false) }, [src])
   const initials = name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
   return (
     <span className={`avatar ${className}`} style={{ width: size, height: size, fontSize: size * 0.36, background: color || '#DCE5DA' }} title={name}>
-      {src ? <img src={src} alt={name} /> : initials}
+      {src && !failed ? <img src={src} alt={name} onError={() => setFailed(true)} /> : initials}
       {online !== undefined && <i className={`avatar__dot ${online ? 'online' : ''}`} />}
     </span>
   )
