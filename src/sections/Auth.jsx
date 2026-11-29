@@ -171,7 +171,7 @@ export function HouseholdSetup({ user, profile, onLogout }) {
       })
       await write(`inviteCodes/${inviteCode}`, { householdId: id, name: name.trim(), seats: 1, createdAt: stamp() })
       await finish(id, name.trim(), 'owner')
-    } catch (err) { setError(err?.message || 'Could not create your household') }
+    } catch (err) { setError(err?.code === 'PERMISSION_DENIED' ? 'Permission denied — the database rules need publishing once. Open the Firebase console, paste the rules from the repo, then try again.' : err?.message || 'Could not create your household') }
     finally { setBusy(false) }
   }
 
@@ -187,7 +187,7 @@ export function HouseholdSetup({ user, profile, onLogout }) {
       if (!inviteData?.householdId) { setError('No household found with that code'); setBusy(false); return }
       if (Number(inviteData.seats || 1) >= 2) { setError('This household already has two members'); setBusy(false); return }
       await finish(inviteData.householdId, inviteData.name || 'your household')
-    } catch (err) { setError(err?.code === 'PERMISSION_DENIED' ? 'This household is full or the code is no longer valid' : err?.message || 'Could not join the household') }
+    } catch (err) { setError(err?.code === 'PERMISSION_DENIED' ? 'Permission denied — the database rules need publishing once. Open the Firebase console, paste the rules from the repo, then try again.' : err?.message || 'Could not join the household') }
     finally { setBusy(false) }
   }
 
