@@ -11,13 +11,30 @@ export const auth = getAuth(app)
 export const db = getDatabase(app)
 
 export const dbRef = (path) => ref(db, path)
-export const write = (path, value) => set(dbRef(path), value)
-export const patch = (path, value) => update(dbRef(path), value)
-export const create = (path, value) => {
-  const node = push(dbRef(path))
-  return set(node, value).then(() => node.key)
+export const read = (path) => get(dbRef(path))
+
+const changed = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('ourspace:data-changed'))
 }
-export const destroy = (path) => remove(dbRef(path))
+
+export const write = async (path, value) => {
+  await set(dbRef(path), value)
+  changed()
+}
+export const patch = async (path, value) => {
+  await update(dbRef(path), value)
+  changed()
+}
+export const create = async (path, value) => {
+  const node = push(dbRef(path))
+  await set(node, value)
+  changed()
+  return node.key
+}
+export const destroy = async (path) => {
+  await remove(dbRef(path))
+  changed()
+}
 export const listen = (path, callback, onError) => onValue(dbRef(path), callback, onError)
 export const stamp = () => serverTimestamp()
 export const findByChild = (path, child, value) => get(query(dbRef(path), orderByChild(child), equalTo(value)))
