@@ -31,6 +31,7 @@ export default function App() {
   const [section, setSection] = useState(currentSection)
   const [form, setForm] = useState(null)
   const [meta, setMeta] = useState({})
+  const [metaError, setMetaError] = useState('')
   const [connected, setConnected] = useState(true)
   const [themeOverride, setThemeOverride] = useState(null)
 
@@ -45,11 +46,13 @@ export default function App() {
   useEffect(() => listen('.info/connected', (snapshot) => setConnected(Boolean(snapshot.val()))), [])
 
   useEffect(() => {
-    if (!householdId) { setMeta({}); return undefined }
+    if (!householdId) { setMeta({}); setMetaError(''); return undefined }
+    setMetaError('')
     return listen(`households/${householdId}`, (snapshot) => {
       const value = snapshot.val() || {}
       setMeta({ name: value.name, inviteCode: value.inviteCode, createdBy: value.createdBy })
-    }, () => {})
+      setMetaError('')
+    }, (err) => setMetaError(err?.message || 'Unable to read this household'))
   }, [householdId])
 
   const theme = themeOverride || profile?.preferences?.theme || 'light'
@@ -98,8 +101,8 @@ export default function App() {
   return (
     <AppContext.Provider value={value}>
       <Shell>
-        {(authError || dataError) && (
-          <div className="auth-error" style={{ marginBottom: 16 }}><AlertCircle size={15} style={{ verticalAlign: -3, marginRight: 6 }} />{authError || dataError}</div>
+        {(authError || dataError || metaError) && (
+          <div className="auth-error" style={{ marginBottom: 16 }}><AlertCircle size={15} style={{ verticalAlign: -3, marginRight: 6 }} />{authError || dataError || metaError}. If this says permission denied, publish the database rules in Settings → Database setup.</div>
         )}
         {section === 'home' && <Home />}
         {section === 'calendar' && <Calendar />}
