@@ -162,7 +162,7 @@ export default function Notes() {
     } catch (err) { toast(err.message, 'error') }
   }
 
-  const composeLabel = tab === 'shared' ? 'Write a shared note' : tab === 'to' ? (canWritePartner ? `Write to ${partnerName}` : 'Write a note') : 'Write back'
+  const composeLabel = tab === 'shared' ? 'Write a shared note' : tab === 'to' ? (canWritePartner ? `Write to ${partnerName}` : 'Write a note') : (received.length ? 'Write back' : 'Write a note')
 
   return (
     <>
@@ -194,7 +194,7 @@ export default function Notes() {
             icon={search ? Search : tab === 'shared' ? NotebookPen : tab === 'to' ? Send : Inbox}
             title={search ? 'No notes match your search' : tab === 'shared' ? 'No shared notes yet' : tab === 'to' ? 'No notes sent yet' : `Nothing from ${partnerName} yet`}
             message={search ? 'Try a different word.' : tab === 'shared' ? 'Your household lists, ideas and reminders will live here.' : tab === 'to' ? (canWritePartner ? `Notes you send to ${partnerName} will be kept here.` : 'Add your partner first, then you can send notes.') : 'When they send you a note, it will appear here.'}
-            action={search ? null : tab === 'from' ? (canWritePartner ? <Button size="sm" icon={Plus} onClick={compose}>Write back</Button> : null) : <Button size="sm" icon={Plus} onClick={compose}>{tab === 'to' ? `Write a note for ${partnerName}` : 'Write a shared note'}</Button>}
+            action={search ? null : tab === 'from' ? (canWritePartner ? <Button size="sm" icon={Plus} onClick={compose}>{received.length ? 'Write back' : 'Write a note'}</Button> : null) : <Button size="sm" icon={Plus} onClick={compose}>{tab === 'to' ? `Write a note for ${partnerName}` : 'Write a shared note'}</Button>}
           />
         </Card>
       )}
