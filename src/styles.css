@@ -360,6 +360,11 @@ a { color: var(--sage-deep); }
 .note-card__foot { margin-top: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .note-card__actions { display: flex; gap: 2px; opacity: .65; transition: opacity .2s; }
 .note-card:hover .note-card__actions { opacity: 1; }
+.note-card--sent { border-color: color-mix(in srgb, var(--sage) 40%, var(--line)); }
+.note-card--received { border-color: color-mix(in srgb, var(--rose) 40%, var(--line)); }
+.note-audience { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-alt); color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.note-audience.is-private { background: var(--rose-soft); color: #a35f6c; }
+[data-theme='dark'] .note-audience.is-private { color: #d9a2aa; }
 .reaction-row { display: flex; gap: 5px; flex-wrap: wrap; }
 .reaction { border: 1px solid var(--line); background: var(--surface); border-radius: 20px; padding: 7px 11px; min-height: 34px; font-size: 12px; }
 .reaction.is-active { background: var(--sage-soft); border-color: var(--sage); }
@@ -553,6 +558,8 @@ a { color: var(--sage-deep); }
   .note-toolbar .tabs__item { justify-content: center; padding: 8px 4px; font-size: 11.5px; gap: 5px; min-height: 42px; white-space: normal; text-align: center; line-height: 1.2; }
   .note-toolbar .tabs__item svg { width: 14px; height: 14px; flex: none; }
   .note-toolbar .search-box { max-width: none; flex-basis: 100%; }
+  .note-card__actions { opacity: 1; }
+  .note-card__actions .icon-btn { min-width: 40px; min-height: 40px; }
   .modal-backdrop { padding: 0; align-items: end; }
   .modal { max-width: 100%; max-height: 94dvh; border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .modal__head, .modal__body, .modal__footer { padding-left: 18px; padding-right: 18px; }
