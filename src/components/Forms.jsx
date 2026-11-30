@@ -193,9 +193,12 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
 
 export function NoteForm({ open, onClose, householdId, me, partner, item, initial }) {
   const kind = item?.kind || initial?.kind || 'shared'
-  const isPartnerNote = kind === 'partner'
+  const isPartnerNote = ['partner', 'private', 'personal'].includes(kind)
+  const storedRecipient = item?.to && typeof item.to === 'string' && item.to.length > 12 && !['shared', 'partner', 'them'].includes(item.to)
+    ? item.to
+    : null
   const recipient = isPartnerNote
-    ? (item?.to && item.to !== 'shared' ? item.to : partner?.uid)
+    ? (storedRecipient || partner?.uid)
     : 'shared'
   const base = {
     title: item?.title || '', body: item?.body || '', kind,
@@ -218,7 +221,8 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
     form.setBusy(true)
     try {
       const payload = {
-        title: v.title.trim() || 'Untitled note', body: v.body.trim(), kind,
+        title: v.title.trim() || 'Untitled note', body: v.body.trim(),
+        kind: isPartnerNote ? 'partner' : 'shared',
         category: v.category, color: v.color, to: recipient,
         author: item?.author || me?.uid, authorName: item?.authorName || me?.name,
         read: item?.read || false, reactions: item?.reactions || {},
