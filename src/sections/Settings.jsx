@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Copy, KeyRound, LogOut, Palette, ShieldCheck, UserRound, Users, Bell, Home as HomeIcon } from 'lucide-react'
+import { Bell, Copy, Home as HomeIcon, KeyRound, LogOut, Palette, ShieldCheck, Trash2, Upload, UserRound, Users } from 'lucide-react'
 import { updatePassword, signOut } from 'firebase/auth'
 import { auth, destroy, getInvite, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
@@ -204,8 +204,22 @@ export default function Settings() {
             </div>
             <form onSubmit={saveProfile} className="form-grid">
               <Field label="Display name" required><Input value={profile.name} onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))} /></Field>
-              <Field label="Profile picture URL" hint="Use a direct image link (ending in .jpg / .png)"><Input value={profile.photoURL} onChange={(e) => setProfile((p) => ({ ...p, photoURL: e.target.value }))} placeholder="https://…" /></Field>
-              <div className="field field--full"><label className="field__label" htmlFor="photo-upload">Or upload a photo</label><input id="photo-upload" className="input" type="file" accept="image/*" onChange={uploadPhoto} /><span className="field__hint">Uploaded photos are resized and saved with your profile.</span></div>
+              <div className="field field--full">
+                <span className="field__label">Profile picture</span>
+                <div className="photo-upload">
+                  <Avatar name={profile.name || me?.name} src={profile.photoURL} size={62} />
+                  <div className="photo-upload__actions">
+                    <label className="btn btn--secondary btn--sm" htmlFor="photo-upload"><Upload size={15} /> Choose photo</label>
+                    <input id="photo-upload" type="file" accept="image/*" onChange={uploadPhoto} hidden />
+                    {profile.photoURL && (
+                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setProfile((p) => ({ ...p, photoURL: '' }))}>
+                        <Trash2 size={15} /> Remove
+                      </button>
+                    )}
+                    <span className="field__hint">JPG or PNG. We square it and resize it for you.</span>
+                  </div>
+                </div>
+              </div>
               <div className="field field--full"><span className="field__label">Accent colour</span><div className="field-row">{ACCENTS.map((accent) => <button type="button" key={accent.id} className={`swatch ${profile.accent === accent.id ? 'is-selected' : ''}`} style={{ background: accent.color }} onClick={() => setProfile((p) => ({ ...p, accent: accent.id }))} aria-label={accent.label} title={accent.label} />)}</div></div>
               <div className="field--full"><Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</Button></div>
             </form>
