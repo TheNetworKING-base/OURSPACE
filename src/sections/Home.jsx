@@ -41,7 +41,7 @@ export default function Home() {
   const outstanding = tasks.filter((task) => !task.completed && task.dueDate && task.dueDate < today)
   const upcoming = events.filter((event) => event.startDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 4)
   const recentNotes = [...notes].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 3)
-  const unreadNotes = notes.filter((note) => note.author === partner?.uid && !note.read && note.kind === 'partner')
+  const unreadNotes = notes.filter((note) => note.kind === 'partner' && note.author === partner?.uid && note.to !== partner?.uid && !note.read)
   const month = today.slice(0, 7)
   const monthTx = tx.filter((item) => (item.date || '').startsWith(month))
   const income = sum(monthTx.filter((item) => item.kind === 'income'))
