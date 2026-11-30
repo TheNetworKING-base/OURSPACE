@@ -505,7 +505,8 @@ a { color: var(--sage-deep); }
     border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     justify-content: space-around;
   }
-  .bottom-nav__item { flex: 1; display: grid; justify-items: center; gap: 3px; border: 0; background: none; color: var(--muted); padding: 6px 2px; font-size: 10px; font-weight: 600; border-radius: 10px; min-width: 0; }
+  .bottom-nav__item { flex: 1; display: grid; justify-items: center; gap: 3px; border: 0; background: none; color: var(--muted); padding: 6px 2px; font-size: 10px; font-weight: 600; border-radius: 10px; min-width: 0; position: relative; }
+  .bottom-nav__badge { position: absolute; top: 0; right: calc(50% - 22px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 20px; background: var(--rose); color: #fff; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface); }
   .bottom-nav__item.is-active { color: var(--sage-deep); background: var(--sage-soft); }
   .fab { right: 18px; bottom: calc(80px + env(safe-area-inset-bottom)); width: 50px; height: 50px; }
   .fab-menu { right: 18px; bottom: calc(140px + env(safe-area-inset-bottom)); }
