@@ -34,7 +34,7 @@ function NotificationPanel() {
   const mine = [...notifications].filter((n) => n.recipient === me?.uid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   const unread = mine.filter((n) => !n.read).length
   return (
-    <div className="dropdown" style={{ right: 18, top: 62, width: 310 }}>
+    <div className="dropdown dropdown--notifications">
       <div className="row row--between" style={{ padding: '7px 10px 11px' }}>
         <strong style={{ fontSize: 13 }}>Notifications</strong>
         {unread > 0 && <button type="button" className="card__link" onClick={() => mine.filter((n) => !n.read).forEach((n) => patch(`households/${me.householdId}/notifications/${n.id}`, { read: true }))}><CheckCheck size={14} /> Mark all read</button>}
