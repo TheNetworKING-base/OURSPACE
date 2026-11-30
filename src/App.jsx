@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, RotateCcw } from 'lucide-react'
 import { signOut } from 'firebase/auth'
-import { auth, listen } from './firebase/app'
+import { auth, listen, patch, stamp } from './firebase/app'
 import { useAuthProfile, useHouseholdData, usePresence } from './lib/hooks'
 import { AppContext } from './lib/context'
 import { AuthScreen, HouseholdSetup } from './sections/Auth'
@@ -16,7 +16,7 @@ import {
   BudgetForm, ContributionForm, EventForm, NoteForm, SavingsForm, TaskForm, TransactionForm,
 } from './components/Forms'
 import { Button } from './components/UI'
-import { monthKey } from './lib/utils'
+import { memberUid, monthKey, normalizeMember } from './lib/utils'
 
 const SECTIONS = ['home', 'calendar', 'notes', 'budget', 'tasks', 'settings']
 const currentSection = () => {
@@ -34,6 +34,7 @@ export default function App() {
   const [metaError, setMetaError] = useState('')
   const [connected, setConnected] = useState(true)
   const [themeOverride, setThemeOverride] = useState(null)
+  const repairAttempt = useRef('')
 
   usePresence(householdId, user?.uid)
 
@@ -64,15 +65,54 @@ export default function App() {
 
   const me = useMemo(() => {
     if (!user || !profile) return null
-    const member = (data.members || []).find((item) => item.id === user.uid) || {}
-    return { ...profile, ...member, uid: user.uid, email: user.email, householdId }
+    const member = (data.members || []).map(normalizeMember).find((item) => item.uid === user.uid) || {}
+    return {
+      ...profile, ...member, uid: user.uid, name: member.name || profile.name,
+      email: user.email, householdId,
+    }
   }, [user, profile, data.members, householdId])
 
   const partner = useMemo(() => {
     if (!user) return null
-    const member = (data.members || []).find((item) => item.id !== user.uid)
-    return member || null
-  }, [user, data.members])
+    const nameFor = (uid) => (data.notes || []).find((item) => item.author === uid && item.authorName)?.authorName || ''
+    const others = (data.members || [])
+      .map(normalizeMember)
+      .filter((member) => member.uid && member.uid !== user.uid)
+    const direct = others.find((member) => member.name) || others[0]
+    if (direct) return { ...direct, name: direct.name || nameFor(direct.uid) }
+
+    // Older households can be missing a member record entirely. Fall back to
+    // anyone who has clearly acted inside this household so notes still work.
+    const candidates = [
+      meta.createdBy,
+      ...(data.notes || []).map((item) => item.author),
+      ...(data.activity || []).map((item) => item.actor),
+      ...(data.presence || []).map((item) => item.id),
+    ].filter((value) => (
+      value && typeof value === 'string' && value !== 'shared'
+      && value !== 'system' && value !== user.uid
+    ))
+    const uid = candidates[0]
+    if (!uid) return null
+    return { uid, id: uid, name: nameFor(uid), inferred: true }
+  }, [user, data.members, data.notes, data.activity, data.presence, meta.createdBy])
+
+  // Repair a household that is missing the signed-in member's record, so the
+  // other person can see them as their partner.
+  useEffect(() => {
+    if (!householdId || !user || !profile || !Array.isArray(data.members)) return
+    if (data.members.some((member) => memberUid(member) === user.uid)) return
+    if (repairAttempt.current === user.uid) return
+    repairAttempt.current = user.uid
+    patch(`households/${householdId}/members/${user.uid}`, {
+      uid: user.uid,
+      name: profile.name || user.displayName || (user.email || '').split('@')[0] || 'Member',
+      email: user.email || '',
+      photoURL: profile.photoURL || '',
+      role: meta.createdBy === user.uid ? 'owner' : 'member',
+      joinedAt: stamp(),
+    }).catch(() => {})
+  }, [householdId, user, profile, data.members, meta.createdBy])
 
   const navigate = (next) => {
     if (!SECTIONS.includes(next)) return
