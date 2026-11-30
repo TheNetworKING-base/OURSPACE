@@ -78,6 +78,10 @@ export default function Shell({ children }) {
     try { return localStorage.getItem('ourspace:header-collapsed') === '1' } catch { return false }
   })
   const panelRef = useRef(null)
+  const headerRef = useRef(null)
+  const [headerHeight, setHeaderHeight] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia?.('(max-width: 900px)').matches ? 66 : 78
+  ))
   const unreadNotes = (data.notes || []).filter((note) => noteDirection(note, me, partner) === 'received' && !note.read).length
   const unreadNotifications = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
 
@@ -106,12 +110,23 @@ export default function Shell({ children }) {
     try { localStorage.setItem('ourspace:header-collapsed', headerCollapsed ? '1' : '0') } catch { /* storage unavailable */ }
   }, [headerCollapsed])
 
+  useEffect(() => {
+    const element = headerRef.current
+    if (!element) return undefined
+    const measure = () => { if (element.offsetHeight > 0) setHeaderHeight(element.offsetHeight) }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   const today = new Date().toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const activeNav = NAV.find((item) => item.id === section)
 
   return (
-    <div className="app">
+    <div className={`app ${headerCollapsed ? 'app--header-hidden' : ''}`} style={{ '--topbar-h': `${headerHeight}px` }}>
       <aside className="sidebar">
         <div className="brand">
           <span className="brand__mark"><Sparkles size={19} /></span>
@@ -136,11 +151,7 @@ export default function Shell({ children }) {
       </aside>
 
       <div className="main">
-        <header className={`topbar ${headerCollapsed ? 'topbar--collapsed' : ''}`}>
-          <div className="topbar__compact">
-            <span className="brand__mark brand__mark--sm"><Sparkles size={15} /></span>
-            <span><strong>{activeNav?.label || 'OURSPACE'}</strong><small>{household?.name || 'OURSPACE'}</small></span>
-          </div>
+        <header className={`topbar ${headerCollapsed ? 'topbar--collapsed' : ''}`} ref={headerRef}>
           <div className="topbar__date"><strong>{today.split(',')[0]}</strong>{today.split(',').slice(1).join(',')}</div>
           <div className="topbar__spacer" />
           {!online && <span className="topbar__offline">Offline</span>}
@@ -199,6 +210,19 @@ export default function Shell({ children }) {
       </button>
 
       <NoteAlerts />
+
+      {headerCollapsed && (
+        <button
+          type="button"
+          className="topbar-handle"
+          aria-label="Show header"
+          title="Show header"
+          aria-expanded="false"
+          onClick={() => setHeaderCollapsed(false)}
+        >
+          <ChevronDown size={16} />
+        </button>
+      )}
     </div>
   )
 }
