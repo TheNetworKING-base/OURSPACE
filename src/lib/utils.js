@@ -11,11 +11,13 @@ export const toList = (snapshot) => {
  */
 export const memberUid = (member) => {
   if (!member) return null
-  if (member.uid) return member.uid
-  if (member.userId) return member.userId
-  if (member.user?.uid) return member.user.uid
+  const candidates = [member.uid, member.userId, member.user?.uid]
+  for (const value of candidates) {
+    if (typeof value === 'string' && value && !value.startsWith('-')) return value
+  }
   const id = member.id
   if (!id || typeof id !== 'string') return null
+  // Push keys (20 chars, starting with "-") are record ids, not auth uids.
   return id.startsWith('-') ? null : id
 }
 
