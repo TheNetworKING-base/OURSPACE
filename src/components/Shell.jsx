@@ -75,6 +75,7 @@ export default function Shell({ children }) {
   const [installEvent, setInstallEvent] = useState(null)
   const panelRef = useRef(null)
   const unreadNotes = (data.notes || []).filter((note) => note.kind === 'partner' && note.author === partner?.uid && note.to !== partner?.uid && !note.read).length
+  const unreadNotifications = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
 
   useEffect(() => {
     if (!notifyOpen) return undefined
@@ -145,7 +146,7 @@ export default function Shell({ children }) {
           <IconButton icon={RefreshCw} label="Sync now" onClick={() => window.dispatchEvent(new Event('ourspace:data-changed'))} />
           <div style={{ position: 'relative' }} ref={panelRef}>
             <IconButton icon={Bell} label="Notifications" className={`notification-btn ${notifyOpen ? 'is-active' : ''}`} onClick={() => setNotifyOpen((open) => !open)} />
-            {unread > 0 && <i />}
+            {unreadNotifications > 0 && <i />}
             {notifyOpen && <NotificationPanel onClose={() => setNotifyOpen(false)} />}
           </div>
           <IconButton icon={Plus} label="Quick add" className="topbar__quick" onClick={() => setQuickOpen((open) => !open)} />
