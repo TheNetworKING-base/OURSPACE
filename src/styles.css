@@ -596,8 +596,8 @@ a { color: var(--sage-deep); }
 @media (max-width: 680px) {
   .topbar { gap: 8px; }
   .topbar__install span { display: none; }
-  .topbar__date { font-size: 11px; max-width: 46vw; }
-  .topbar__date strong { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar__date { font-size: 11px; max-width: 46vw; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar__date strong { display: inline; font-size: 12.5px; margin-right: 2px; }
   .topbar > span.small { display: none; }
   .grid--2, .grid--3, .grid--4, .grid--dashboard { grid-template-columns: 1fr; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
