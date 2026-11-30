@@ -6,7 +6,7 @@ import {
 import {
   BUDGET_CATEGORIES, EVENT_CATEGORIES, NOTE_COLORS, addDays, dateKey,
 } from '../lib/utils'
-import { create, destroy, logActivity, notify, patch, stamp, write } from '../firebase/app'
+import { create, destroy, logActivity, notificationId, notify, patch, stamp, write } from '../firebase/app'
 
 function useFormState(initial) {
   const [value, setValue] = useState(initial)
@@ -192,10 +192,14 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
 }
 
 export function NoteForm({ open, onClose, householdId, me, partner, item, initial }) {
+  const kind = item?.kind || initial?.kind || 'shared'
+  const isPartnerNote = kind === 'partner'
+  const recipient = isPartnerNote
+    ? (item?.to && item.to !== 'shared' ? item.to : partner?.uid)
+    : 'shared'
   const base = {
-    title: item?.title || '', body: item?.body || '', kind: item?.kind || initial?.kind || 'shared',
+    title: item?.title || '', body: item?.body || '', kind,
     category: item?.category || 'general', color: item?.color || NOTE_COLORS[0],
-    to: item?.to || (initial?.kind === 'partner' ? partner?.uid : 'shared'),
   }
   const form = useFormState(base)
   const toast = useToast()
@@ -205,34 +209,34 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
     event.preventDefault()
     const errors = {}
     if (!v.title.trim() && !v.body.trim()) errors.body = 'Write something before saving'
-    if (v.kind === 'partner' && !v.to) errors.to = 'Choose who this note is for'
+    if (isPartnerNote && !recipient) errors.to = 'Add your partner before sending a note'
     form.setErrors(errors)
-    if (Object.keys(errors).length) return
+    if (Object.keys(errors).length) {
+      if (errors.to) toast(errors.to, 'error')
+      return
+    }
     form.setBusy(true)
     try {
       const payload = {
-        title: v.title.trim() || 'Untitled note', body: v.body.trim(), kind: v.kind,
-        category: v.category, color: v.color, to: v.kind === 'shared' ? 'shared' : v.to,
+        title: v.title.trim() || 'Untitled note', body: v.body.trim(), kind,
+        category: v.category, color: v.color, to: recipient,
         author: item?.author || me?.uid, authorName: item?.authorName || me?.name,
         read: item?.read || false, reactions: item?.reactions || {},
         updatedAt: stamp(),
       }
       if (item) {
-        const { id, createdAt, ...rest } = payload
-        void id; void createdAt
-        await patch(`households/${householdId}/notes/${item.id}`, rest)
+        await patch(`households/${householdId}/notes/${item.id}`, { ...payload, editedAt: stamp() })
       } else {
-        await create(`households/${householdId}/notes`, { ...payload, createdAt: stamp() })
-        if (v.kind === 'partner') {
-          const recipient = v.to === partner?.uid ? partner?.uid : me?.uid
+        const noteId = await create(`households/${householdId}/notes`, { ...payload, createdAt: stamp() })
+        if (isPartnerNote && recipient) {
           await notify({
-            householdId, recipient, type: 'note', entityId: '',
-            title: 'A note for you', body: `${me?.name || 'Your partner'} left you a note`,
+            householdId, recipient, type: 'note', entityId: noteId,
+            title: 'A note for you', body: `${me?.name || 'Your partner'} sent you “${payload.title}”`,
           })
         }
       }
       await logActivity(householdId, me?.uid, item ? 'edited a note' : 'wrote a note', payload.title, 'notebook')
-      toast('Note saved')
+      toast(item ? 'Note updated' : isPartnerNote ? 'Note sent' : 'Note saved')
       onClose()
     } catch (err) { toast(err?.message || 'Could not save the note', 'error') }
     finally { form.setBusy(false) }
@@ -242,6 +246,12 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
     form.setBusy(true)
     try {
       await destroy(`households/${householdId}/notes/${item.id}`)
+      if (item.kind === 'partner' && item.author === me?.uid && partner?.uid) {
+        await Promise.allSettled([
+          destroy(`households/${householdId}/notifications/${notificationId('note', item.id, partner.uid)}`),
+          destroy(`households/${householdId}/notifications/note__general__${partner.uid}`),
+        ])
+      }
       toast('Note deleted')
       onClose()
     } catch (err) { toast(err?.message || 'Could not delete the note', 'error') }
@@ -250,23 +260,15 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
 
   const set = (key, value) => form.setValue((prev) => ({ ...prev, [key]: value }))
   return (
-    <Modal open={open} onClose={onClose} title={item ? 'Edit note' : 'Write a note'} subtitle="A little something to remember."
-      footer={<FormFooter formId="note-form" onClose={onClose} busy={form.busy} submitLabel={item ? 'Save changes' : 'Save note'} onDelete={item ? remove : null} />}>
+    <Modal open={open} onClose={onClose}
+      title={item ? 'Edit note' : isPartnerNote ? `Write a note for ${partner?.name || 'your partner'}` : 'Write a shared note'}
+      subtitle={isPartnerNote ? `Only ${partner?.name || 'your partner'} will see this.` : 'Visible to both of you.'}
+      footer={<FormFooter formId="note-form" onClose={onClose} busy={form.busy} submitLabel={item ? 'Save changes' : isPartnerNote ? 'Send note' : 'Save note'} onDelete={item ? remove : null} />}>
       <form onSubmit={save} className="form-grid" id="note-form">
-        <Field label="Note for" className="field--full">
-          <Select value={v.kind} onChange={(e) => set('kind', e.target.value)}>
-            <option value="shared">Shared note</option>
-            <option value="partner">Note for my partner</option>
-          </Select>
-        </Field>
-        {v.kind === 'partner' && (
-          <Field label="Recipient" error={form.errors.to} className="field--full">
-            <Select value={v.to} onChange={(e) => set('to', e.target.value)}>
-              {partner?.uid && <option value={partner.uid}>{partner.name}</option>}
-              <option value={me?.uid}>Myself</option>
-            </Select>
-          </Field>
-        )}
+        <div className={`note-audience ${isPartnerNote ? 'is-private' : ''}`}>
+          {isPartnerNote ? <Heart size={15} /> : <NotebookPen size={15} />}
+          <span>{isPartnerNote ? `Private note to ${partner?.name || 'your partner'}` : 'Shared with both of you'}</span>
+        </div>
         <Field label="Title" className="field--full">
           <Input value={v.title} onChange={(e) => set('title', e.target.value)} placeholder="Give it a short title" />
         </Field>
