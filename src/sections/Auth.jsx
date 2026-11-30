@@ -249,11 +249,16 @@ export function HouseholdSetup({ user, profile, onLogout }) {
           {error && <div className="auth-error">{error}</div>}
           {!choice && (
             <div className="setup-choice">
-              <button type="button" className="setup-choice__button" onClick={() => setChoice('create')}>
-                <span><Home size={18} /></span><span><strong>Create a household</strong><small>I'm the first person in our space</small></span>
+              <button type="button" className="setup-choice__button setup-choice__button--primary" onClick={() => setChoice('create')}>
+                <span className="setup-choice__icon"><Home size={20} /></span>
+                <span className="setup-choice__text"><strong>Create a household</strong><small>I'm the first person in our space</small></span>
+                <ArrowRight size={17} className="setup-choice__arrow" />
               </button>
+              <div className="setup-choice__or"><span>or</span></div>
               <button type="button" className="setup-choice__button" onClick={() => setChoice('join')}>
-                <span><Mail size={18} /></span><span><strong>Join with an invite code</strong><small>My partner already set it up</small></span>
+                <span className="setup-choice__icon setup-choice__icon--alt"><Mail size={20} /></span>
+                <span className="setup-choice__text"><strong>Join with an invite code</strong><small>My partner already set it up</small></span>
+                <ArrowRight size={17} className="setup-choice__arrow" />
               </button>
             </div>
           )}
