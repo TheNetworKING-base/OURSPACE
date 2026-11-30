@@ -40,35 +40,6 @@ async function copyText(value) {
   } catch { return false }
 }
 
-const DB_RULES = `{
-  "rules": {
-    ".read": false,
-    ".write": false,
-    "users": {
-      "$uid": {
-        ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && auth.uid == $uid"
-      }
-    },
-    "inviteCodes": {
-      ".read": "auth != null",
-      "$code": { ".write": "auth != null && (!data.exists() || (newData.child('householdId').val() == data.child('householdId').val() && newData.child('name').val() == data.child('name').val()))" }
-    },
-    "households": {
-      "$householdId": {
-        ".read": "auth != null && root.child('households/' + $householdId + '/members/' + auth.uid).exists()",
-        ".write": "auth != null && (!data.exists() || root.child('households/' + $householdId + '/members/' + auth.uid).exists())",
-        "members": {
-          "$uid": {
-            ".read": "auth != null && ($uid == auth.uid || root.child('households/' + $householdId + '/members/' + auth.uid).exists())",
-            ".write": "auth != null && $uid == auth.uid && (!data.exists() || data.child('uid').val() == auth.uid)"
-          }
-        }
-      }
-    }
-  }
-}`
-
 export default function Settings() {
   const { me, partner, household, householdId, data, setTheme } = useApp()
   const toast = useToast()
@@ -114,14 +85,9 @@ export default function Settings() {
 
   const copyCode = async () => {
     const code = household?.inviteCode || ''
-    if (!code) { toast('Invite code is still loading — see Database setup below', 'info'); return }
+    if (!code) { toast('Invite code is still loading — try again in a moment', 'info'); return }
     const copied = await copyText(code)
     toast(copied ? 'Invite code copied' : 'Could not copy — tap the code and copy it manually', copied ? 'success' : 'info')
-  }
-
-  const copyRules = async () => {
-    const copied = await copyText(DB_RULES)
-    toast(copied ? 'Database rules copied' : 'Select the rules and copy them manually', copied ? 'success' : 'info')
   }
 
   const uploadPhoto = async (event) => {
@@ -258,17 +224,6 @@ export default function Settings() {
         </div>
 
         <div className="stack">
-          <Card title="Database setup" subtitle="One-time fix if changes show permission denied" icon={ShieldCheck}>
-            <details>
-              <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Show the 3-step fix</summary>
-              <div className="stack" style={{ gap: 10, marginTop: 12 }}>
-                <p className="small muted" style={{ lineHeight: 1.6 }}>1. Open the Firebase rules page and sign in. 2. Replace everything there with the rules copied below. 3. Click Publish, then reload OURSPACE.</p>
-                <Button variant="secondary" icon={Copy} onClick={copyRules}>Copy database rules</Button>
-                <a className="btn btn--primary" href="https://console.firebase.google.com/project/share-it-f7896/database/share-it-f7896-default-rtdb/rules" target="_blank" rel="noreferrer">Open Firebase rules</a>
-              </div>
-            </details>
-          </Card>
-
           <Card title="Preferences" subtitle="The little details that make it yours" icon={Palette}>
             <Toggle checked={prefs.theme === 'dark'} onChange={(checked) => { setPref('theme', checked ? 'dark' : 'light'); setTheme(checked ? 'dark' : 'light') }} label="Dark mode" description="A softer look for the evenings" />
             <Toggle checked={prefs.notifications !== false} onChange={(checked) => setPref('notifications', checked)} label="Notifications" description="In-app updates when your partner adds something" />
