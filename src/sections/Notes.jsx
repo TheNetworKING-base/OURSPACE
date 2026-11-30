@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { destroy, notificationId, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
-import { relativeTime } from '../lib/utils'
+import { relativeTime, noteDirection } from '../lib/utils'
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, IconButton, Input,
   PageHeader, Tabs, useToast,
@@ -95,25 +95,9 @@ export default function Notes() {
   })
   const [search, setSearch] = useState('')
   const notes = data.notes || []
-  const shared = notes.filter((note) => note.kind === 'shared' || !note.kind)
-  const resolveAuthor = (note) => {
-    if (note.author) return note.author
-    if (note.authorName && me?.name && note.authorName === me.name) return me.uid
-    if (note.authorName && partner?.name && note.authorName === partner.name) return partner.uid
-    return null
-  }
-  const sent = notes.filter((note) => {
-    if (note.kind !== 'partner') return false
-    const author = resolveAuthor(note)
-    if (author) return author === me?.uid && note.to !== me?.uid
-    return Boolean(partner?.uid) && note.to === partner?.uid
-  })
-  const received = notes.filter((note) => {
-    if (note.kind !== 'partner') return false
-    const author = resolveAuthor(note)
-    if (author) return author === partner?.uid && note.to !== partner?.uid
-    return Boolean(me?.uid) && note.to === me?.uid
-  })
+  const shared = notes.filter((note) => noteDirection(note, me, partner) === 'shared')
+  const sent = notes.filter((note) => noteDirection(note, me, partner) === 'sent')
+  const received = notes.filter((note) => noteDirection(note, me, partner) === 'received')
   const unread = received.filter((note) => !note.read).length
   const source = tab === 'shared' ? shared : tab === 'to' ? sent : received
   const filtered = useMemo(() => [...source].filter((note) => `${note.title} ${note.body}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), [source, search])
