@@ -6,7 +6,7 @@ import {
 import { signOut } from 'firebase/auth'
 import { auth, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
-import { relativeTime } from '../lib/utils'
+import { relativeTime, noteDirection } from '../lib/utils'
 import { Avatar, Badge, IconButton } from './UI'
 
 export const NAV = [
@@ -74,7 +74,7 @@ export default function Shell({ children }) {
   const [quickOpen, setQuickOpen] = useState(false)
   const [installEvent, setInstallEvent] = useState(null)
   const panelRef = useRef(null)
-  const unreadNotes = (data.notes || []).filter((note) => note.kind === 'partner' && note.author === partner?.uid && note.to !== partner?.uid && !note.read).length
+  const unreadNotes = (data.notes || []).filter((note) => noteDirection(note, me, partner) === 'received' && !note.read).length
   const unreadNotifications = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
 
   useEffect(() => {
