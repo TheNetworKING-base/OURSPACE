@@ -305,6 +305,7 @@ a { color: var(--sage-deep); }
 .toast button { margin-left: auto; background: none; border: 0; color: inherit; opacity: .85; display: grid; place-items: center; width: 34px; height: 34px; flex: none; }
 .toast--error { background: var(--danger); color: #fff; }
 .dropdown { position: absolute; z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-strong); padding: 7px; min-width: 210px; max-height: 70vh; overflow-y: auto; }
+.dropdown--notifications { right: 0; top: calc(100% + 10px); width: 310px; }
 .dropdown__item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; background: none; border-radius: 9px; text-align: left; font-size: 13px; }
 .dropdown__item:hover { background: var(--surface-alt); }
 .dropdown__item.unread { font-weight: 700; }
@@ -506,6 +507,7 @@ a { color: var(--sage-deep); }
   .toast-stack { bottom: calc(90px + env(safe-area-inset-bottom)); right: 16px; left: 16px; }
   .toast { min-width: 0; width: 100%; }
   .dropdown { width: calc(100vw - 28px); max-width: calc(100vw - 28px); }
+  .dropdown--notifications { position: fixed; left: 50%; right: auto; top: calc(env(safe-area-inset-top) + 62px); transform: translateX(-50%); width: calc(100vw - 24px); max-width: 380px; }
   .auth-screen { grid-template-columns: 1fr; }
   .auth-art { display: none; }
   button, a, input, select, textarea { touch-action: manipulation; }
