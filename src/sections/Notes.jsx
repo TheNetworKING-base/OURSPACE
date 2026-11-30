@@ -66,8 +66,8 @@ export default function Notes() {
   const [search, setSearch] = useState('')
   const notes = data.notes || []
   const shared = notes.filter((note) => note.kind === 'shared' || !note.kind)
-  const toPartner = notes.filter((note) => note.kind === 'partner' && note.author === me?.uid)
-  const fromPartner = notes.filter((note) => note.kind === 'partner' && note.author === partner?.uid)
+  const toPartner = notes.filter((note) => note.kind === 'partner' && note.to !== me?.uid && (note.author ? note.author === me?.uid : note.to === partner?.uid))
+  const fromPartner = notes.filter((note) => note.kind === 'partner' && note.to !== partner?.uid && (note.author ? note.author === partner?.uid : note.to === me?.uid))
   const unread = fromPartner.filter((note) => !note.read).length
   const source = tab === 'shared' ? shared : tab === 'to' ? toPartner : fromPartner
   const filtered = useMemo(() => [...source].filter((note) => `${note.title} ${note.body}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), [source, search])
@@ -102,7 +102,8 @@ export default function Notes() {
       </div>
       {filtered.length === 0 && (
         <Card style={{ marginTop: 18 }}>
-          <EmptyState icon={NotebookPen} title={search ? 'No notes match your search' : `No notes here yet`} message={search ? 'Try a different word.' : `Your ${titles[tab].toLowerCase()} will appear here.`} />
+          <EmptyState icon={NotebookPen} title={search ? 'No notes match your search' : `No notes here yet`} message={search ? 'Try a different word.' : `Your ${titles[tab].toLowerCase()} will appear here.`}
+            action={search ? null : <Button size="sm" icon={Plus} onClick={() => openForm('note', { initial: { kind: tab === 'to' ? 'partner' : 'shared' } })}>{tab === 'to' && partner ? `Write a note for ${partner.name}` : 'Write a note'}</Button>} />
         </Card>
       )}
       <div className="row" style={{ marginTop: 20, gap: 8 }}><span className="tiny muted">Tip:</span><span className="tiny muted">Colour-coded notes make the important ones easy to spot.</span></div>
