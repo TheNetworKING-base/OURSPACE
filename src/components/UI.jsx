@@ -122,10 +122,10 @@ export function Toggle({ checked, onChange, label, description }) {
   )
 }
 
-export function Card({ children, className = '', onClick, title, action, icon: Icon, subtitle }) {
+export function Card({ children, className = '', onClick, title, action, icon: Icon, subtitle, style }) {
   const Tag = onClick ? 'button' : 'div'
   return (
-    <Tag className={`card ${onClick ? 'card--clickable' : ''} ${className}`} onClick={onClick} type={onClick ? 'button' : undefined}>
+    <Tag className={`card ${onClick ? 'card--clickable' : ''} ${className}`} onClick={onClick} type={onClick ? 'button' : undefined} style={style}>
       {(title || action || Icon) && (
         <div className="card__head">
           {Icon && <span className="card__icon"><Icon size={18} /></span>}
