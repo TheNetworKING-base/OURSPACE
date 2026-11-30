@@ -74,7 +74,7 @@ export default function Shell({ children }) {
   const [quickOpen, setQuickOpen] = useState(false)
   const [installEvent, setInstallEvent] = useState(null)
   const panelRef = useRef(null)
-  const unread = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
+  const unreadNotes = (data.notes || []).filter((note) => note.kind === 'partner' && note.author === partner?.uid && note.to !== partner?.uid && !note.read).length
 
   useEffect(() => {
     if (!notifyOpen) return undefined
@@ -111,7 +111,7 @@ export default function Shell({ children }) {
           {NAV.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className={`nav__item ${section === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
               <Icon size={18} /><span className="nav__label">{label}</span>
-              {id === 'notes' && unread > 0 && <Badge tone="rose">{unread}</Badge>}
+              {id === 'notes' && unreadNotes > 0 && <Badge tone="rose">{unreadNotes}</Badge>}
             </button>
           ))}
         </nav>
@@ -159,6 +159,7 @@ export default function Shell({ children }) {
         {NAV.map(({ id, label, icon: Icon }) => (
           <button type="button" key={id} className={`bottom-nav__item ${section === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
             <Icon size={19} /><span>{label}</span>
+            {id === 'notes' && unreadNotes > 0 && <span className="bottom-nav__badge">{unreadNotes}</span>}
           </button>
         ))}
       </nav>
