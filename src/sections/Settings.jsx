@@ -241,7 +241,7 @@ export default function Settings() {
             )}
           </Card>
 
-          {!partner && (
+          {(!partner || memberList.length < 2) && (
             <Card title="Join your partner" subtitle="Have a code from them? Add it here" icon={Users}>
               <form onSubmit={joinPartner} className="stack" style={{ gap: 10 }}>
                 <Field label="Invite code" hint="Six characters, from their Settings page"><input className="input code-input" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="ABC234" maxLength={6} autoCapitalize="characters" spellCheck={false} /></Field>
