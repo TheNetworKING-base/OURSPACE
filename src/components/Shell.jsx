@@ -4,7 +4,7 @@ import {
   RefreshCw, Settings, Sparkles, Wallet,
 } from 'lucide-react'
 import { signOut } from 'firebase/auth'
-import { auth, patch } from '../firebase/app'
+import { auth, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
 import { relativeTime } from '../lib/utils'
 import { Avatar, Badge, IconButton } from './UI'
@@ -28,22 +28,35 @@ const QUICK = [
   { type: 'contribution', label: 'Savings contribution', icon: Plus },
 ]
 
-function NotificationPanel() {
-  const { data, me } = useApp()
+function NotificationPanel({ onClose }) {
+  const { data, me, householdId, navigate } = useApp()
   const notifications = data.notifications || []
   const mine = [...notifications].filter((n) => n.recipient === me?.uid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   const unread = mine.filter((n) => !n.read).length
+
+  const openNotification = (notification) => {
+    patch(`households/${householdId}/notifications/${notification.id}`, { read: true }).catch(() => {})
+    if (notification.type !== 'note') return
+    if (notification.entityId) {
+      patch(`households/${householdId}/notes/${notification.entityId}`, { read: true, readAt: stamp() }).catch(() => {})
+    }
+    try { window.sessionStorage.setItem('ourspace:notes-tab', 'from') } catch { /* storage unavailable */ }
+    window.dispatchEvent(new Event('ourspace:notes-tab-changed'))
+    navigate('notes')
+    onClose?.()
+  }
+
   return (
     <div className="dropdown dropdown--notifications">
       <div className="row row--between" style={{ padding: '7px 10px 11px' }}>
         <strong style={{ fontSize: 13 }}>Notifications</strong>
-        {unread > 0 && <button type="button" className="card__link" onClick={() => mine.filter((n) => !n.read).forEach((n) => patch(`households/${me.householdId}/notifications/${n.id}`, { read: true }))}><CheckCheck size={14} /> Mark all read</button>}
+        {unread > 0 && <button type="button" className="card__link" onClick={() => mine.filter((n) => !n.read).forEach((n) => patch(`households/${householdId}/notifications/${n.id}`, { read: true }))}><CheckCheck size={14} /> Mark all read</button>}
       </div>
       <div style={{ maxHeight: 340, overflowY: 'auto' }}>
         {mine.length === 0 && <p className="muted small center" style={{ padding: 22 }}>You're all caught up.</p>}
         {mine.map((notification) => (
           <button type="button" key={notification.id} className={`dropdown__item ${notification.read ? '' : 'unread'}`}
-            onClick={() => patch(`households/${me.householdId}/notifications/${notification.id}`, { read: true })}>
+            onClick={() => openNotification(notification)}>
             <span className={`status-dot ${notification.read ? 'status-dot--off' : ''}`} />
             <span><strong>{notification.title}</strong><small>{notification.body}</small><small>{relativeTime(notification.createdAt)}</small></span>
           </button>
@@ -131,7 +144,7 @@ export default function Shell({ children }) {
           <div style={{ position: 'relative' }} ref={panelRef}>
             <IconButton icon={Bell} label="Notifications" className={`notification-btn ${notifyOpen ? 'is-active' : ''}`} onClick={() => setNotifyOpen((open) => !open)} />
             {unread > 0 && <i />}
-            {notifyOpen && <NotificationPanel />}
+            {notifyOpen && <NotificationPanel onClose={() => setNotifyOpen(false)} />}
           </div>
           <IconButton icon={Plus} label="Quick add" className="topbar__quick" onClick={() => setQuickOpen((open) => !open)} />
           <Avatar name={me?.name || 'Me'} src={me?.photoURL} size={36} online />
@@ -150,7 +163,7 @@ export default function Shell({ children }) {
 
       {quickOpen && (
         <div className="fab-menu" role="menu">
-          {QUICK.map(({ type, label, icon: Icon }) => (
+          {QUICK.filter(({ type }) => type !== 'partnerNote' || partner).map(({ type, label, icon: Icon }) => (
             <button type="button" role="menuitem" className="fab-menu__item" key={type} onClick={() => { openForm(type); setQuickOpen(false) }}>
               <span><Icon size={15} /></span>{label}
             </button>
