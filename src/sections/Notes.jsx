@@ -131,8 +131,8 @@ export default function Notes() {
   }
 
   useEffect(() => {
-    const openRequested = () => {
-      const requested = readRequestedTab()
+    const openRequested = (event) => {
+      const requested = (event?.detail && event.detail.tab) || readRequestedTab()
       if (requested === 'shared' || requested === 'to' || requested === 'from') {
         clearRequestedTab()
         setTab(requested)
