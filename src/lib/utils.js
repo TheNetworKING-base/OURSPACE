@@ -4,6 +4,75 @@ export const toList = (snapshot) => {
   return Object.entries(value).map(([id, item]) => ({ ...(item || {}), id }))
 }
 
+/**
+ * Resolve a member record to its auth uid.
+ * Older records may not have a `uid` field, and some were stored under a
+ * push key (which starts with "-") rather than the auth uid.
+ */
+export const memberUid = (member) => {
+  if (!member) return null
+  if (member.uid) return member.uid
+  if (member.userId) return member.userId
+  if (member.user?.uid) return member.user.uid
+  const id = member.id
+  if (!id || typeof id !== 'string') return null
+  return id.startsWith('-') ? null : id
+}
+
+/** Member record with a guaranteed `uid` field (may be null for junk records). */
+export const normalizeMember = (member) => ({ ...(member || {}), uid: memberUid(member) })
+
+const sameName = (a, b) => Boolean(a && b) && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
+
+const RECIPIENT_WORDS = new Set(['', 'shared', 'household', 'everyone', 'both', 'all', 'partner', 'them'])
+
+/** Best guess at who wrote a note, using the stored uid and then the stored name. */
+export function noteAuthorUid(note, me, partner) {
+  if (!note) return null
+  if (note.author && note.author !== 'shared' && note.author !== 'system') return note.author
+  if (sameName(note.authorName, me?.name)) return me?.uid || null
+  if (sameName(note.authorName, partner?.name)) return partner?.uid || null
+  return null
+}
+
+/**
+ * Classify a note for the current user: 'shared', 'sent', 'received' or null
+ * (null means a private note that should be hidden from both partner tabs).
+ * Works without trusting a member record: it falls back to the stored author,
+ * author name and recipient so older notes still land in the right tab.
+ */
+export function noteDirection(note, me, partner) {
+  if (!note) return 'shared'
+  const kind = note.kind || note.type || ''
+  const to = typeof note.to === 'string' ? note.to : ''
+  const privateKind = kind === 'partner' || kind === 'private' || kind === 'personal'
+  const addressed = !RECIPIENT_WORDS.has(to)
+  if (!privateKind && !(kind === '' && addressed)) return 'shared'
+
+  const meUid = me?.uid || null
+  const partnerUid = partner?.uid || null
+  const author = noteAuthorUid(note, me, partner)
+
+  // Notes addressed to their own author ("Myself") are not partner messages.
+  if (author && to && to === author) return null
+
+  if (author) {
+    if (meUid && author === meUid) return to && to === meUid ? null : 'sent'
+    if (partnerUid && author === partnerUid) return 'received'
+    // Only two people share a household, so any other author sent this to me.
+    return meUid ? 'received' : null
+  }
+
+  if (to) {
+    if (meUid && to === meUid) return 'received'
+    if (partnerUid && to === partnerUid) return 'sent'
+    if (to === 'partner' || to === 'them') return 'sent'
+  }
+
+  // A private note with no author or recipient cannot be placed safely.
+  return null
+}
+
 export const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
 export const dateKey = (date = new Date()) => {
