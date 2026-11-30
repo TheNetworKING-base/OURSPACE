@@ -36,13 +36,15 @@ function NotificationPanel({ onClose }) {
 
   const openNotification = (notification) => {
     patch(`households/${householdId}/notifications/${notification.id}`, { read: true }).catch(() => {})
-    if (notification.type !== 'note') return
-    if (notification.entityId) {
-      patch(`households/${householdId}/notes/${notification.entityId}`, { read: true, readAt: stamp() }).catch(() => {})
+    if (notification.type === 'note') {
+      if (notification.entityId) {
+        patch(`households/${householdId}/notes/${notification.entityId}`, { read: true, readAt: stamp() }).catch(() => {})
+      }
+      try { window.sessionStorage.setItem('ourspace:notes-tab', 'from') } catch { /* storage unavailable */ }
+      window.dispatchEvent(new CustomEvent('ourspace:notes-tab-changed', { detail: { tab: 'from' } }))
     }
-    try { window.sessionStorage.setItem('ourspace:notes-tab', 'from') } catch { /* storage unavailable */ }
-    window.dispatchEvent(new Event('ourspace:notes-tab-changed'))
-    navigate('notes')
+    const target = { note: 'notes', task: 'tasks', event: 'calendar', expense: 'budget', income: 'budget', contribution: 'budget' }[notification.type]
+    if (target) navigate(target)
     onClose?.()
   }
 
