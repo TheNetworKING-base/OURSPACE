@@ -66,7 +66,7 @@ export default function Notes() {
   const [search, setSearch] = useState('')
   const notes = data.notes || []
   const shared = notes.filter((note) => note.kind === 'shared' || !note.kind)
-  const toPartner = notes.filter((note) => note.kind === 'partner' && note.to !== me?.uid && (note.author ? note.author === me?.uid : note.to === partner?.uid))
+  const toPartner = notes.filter((note) => note.kind === 'partner' && (note.author ? note.author === me?.uid : note.to === partner?.uid))
   const fromPartner = notes.filter((note) => note.kind === 'partner' && note.to !== partner?.uid && (note.author ? note.author === partner?.uid : note.to === me?.uid))
   const unread = fromPartner.filter((note) => !note.read).length
   const source = tab === 'shared' ? shared : tab === 'to' ? toPartner : fromPartner
