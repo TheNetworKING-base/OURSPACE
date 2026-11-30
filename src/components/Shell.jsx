@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Bell, CalendarDays, CheckCheck, Download, Home, ListTodo, LogOut, NotebookPen, Plus,
-  RefreshCw, Settings, Sparkles, Wallet,
+  Bell, CalendarDays, CheckCheck, ChevronDown, ChevronUp, Download, Home, ListTodo, LogOut,
+  NotebookPen, Plus, RefreshCw, Settings, Sparkles, Wallet,
 } from 'lucide-react'
 import { signOut } from 'firebase/auth'
 import { auth, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
 import { relativeTime, noteDirection } from '../lib/utils'
 import { Avatar, Badge, IconButton } from './UI'
+import NoteAlerts from './NoteAlerts'
 
 export const NAV = [
   { id: 'home', label: 'Home', icon: Home },
@@ -73,6 +74,9 @@ export default function Shell({ children }) {
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [installEvent, setInstallEvent] = useState(null)
+  const [headerCollapsed, setHeaderCollapsed] = useState(() => {
+    try { return localStorage.getItem('ourspace:header-collapsed') === '1' } catch { return false }
+  })
   const panelRef = useRef(null)
   const unreadNotes = (data.notes || []).filter((note) => noteDirection(note, me, partner) === 'received' && !note.read).length
   const unreadNotifications = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
@@ -97,6 +101,11 @@ export default function Shell({ children }) {
   }, [])
 
   useEffect(() => { setQuickOpen(false); setNotifyOpen(false) }, [section])
+
+  useEffect(() => {
+    try { localStorage.setItem('ourspace:header-collapsed', headerCollapsed ? '1' : '0') } catch { /* storage unavailable */ }
+  }, [headerCollapsed])
+
   const today = new Date().toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const activeNav = NAV.find((item) => item.id === section)
@@ -127,7 +136,11 @@ export default function Shell({ children }) {
       </aside>
 
       <div className="main">
-        <header className="topbar">
+        <header className={`topbar ${headerCollapsed ? 'topbar--collapsed' : ''}`}>
+          <div className="topbar__compact">
+            <span className="brand__mark brand__mark--sm"><Sparkles size={15} /></span>
+            <span><strong>{activeNav?.label || 'OURSPACE'}</strong><small>{household?.name || 'OURSPACE'}</small></span>
+          </div>
           <div className="topbar__date"><strong>{today.split(',')[0]}</strong>{today.split(',').slice(1).join(',')}</div>
           <div className="topbar__spacer" />
           {!online && <span className="topbar__offline">Offline</span>}
@@ -152,6 +165,13 @@ export default function Shell({ children }) {
           <IconButton icon={Plus} label="Quick add" className="topbar__quick" onClick={() => setQuickOpen((open) => !open)} />
           <Avatar name={me?.name || 'Me'} src={me?.photoURL} size={36} online />
           <span className="small muted" style={{ maxWidth: 120 }}>{activeNav?.label}</span>
+          <IconButton
+            icon={headerCollapsed ? ChevronDown : ChevronUp}
+            label={headerCollapsed ? 'Expand header' : 'Collapse header'}
+            className="topbar__collapse"
+            aria-expanded={!headerCollapsed}
+            onClick={() => setHeaderCollapsed((value) => !value)}
+          />
         </header>
         <div className="content">{children}</div>
       </div>
@@ -177,6 +197,8 @@ export default function Shell({ children }) {
       <button type="button" className={`fab ${quickOpen ? 'is-open' : ''}`} aria-label="Quick add" aria-expanded={quickOpen} onClick={() => setQuickOpen((open) => !open)}>
         <Plus size={24} />
       </button>
+
+      <NoteAlerts />
     </div>
   )
 }
