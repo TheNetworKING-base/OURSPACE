@@ -56,9 +56,11 @@ export async function partnerUid(householdId, uid) {
   return Object.keys(members).find((key) => key !== uid) || null
 }
 
+export const notificationId = (type, entityId, recipient) => `${type}__${entityId || 'general'}__${recipient}`.replace(/[^a-zA-Z0-9_-]/g, '_')
+
 export async function notify({ householdId, recipient, type, title, body, entityId = '' }) {
   if (!householdId || !recipient || !type) return
-  const id = `${type}__${entityId || 'general'}__${recipient}`.replace(/[^a-zA-Z0-9_-]/g, '_')
+  const id = notificationId(type, entityId, recipient)
   await write(`households/${householdId}/notifications/${id}`, {
     id, recipient, type, title, body, entityId, read: false, createdAt: stamp(),
   })
