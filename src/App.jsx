@@ -102,7 +102,7 @@ export default function App() {
     <AppContext.Provider value={value}>
       <Shell>
         {(authError || dataError || metaError) && (
-          <div className="auth-error" style={{ marginBottom: 16 }}><AlertCircle size={15} style={{ verticalAlign: -3, marginRight: 6 }} />{authError || dataError || metaError}. If this says permission denied, publish the database rules in Settings → Database setup.</div>
+          <div className="auth-error" style={{ marginBottom: 16 }}><AlertCircle size={15} style={{ verticalAlign: -3, marginRight: 6 }} />{authError || dataError || metaError}. If this says permission denied, the database rules need to be published in the Firebase console.</div>
         )}
         {section === 'home' && <Home />}
         {section === 'calendar' && <Calendar />}
