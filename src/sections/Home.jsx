@@ -39,7 +39,7 @@ export default function Home() {
 
   const todayTasks = tasks.filter((task) => !task.completed && (!task.dueDate || task.dueDate === today))
   const outstanding = tasks.filter((task) => !task.completed && task.dueDate && task.dueDate < today)
-  const upcoming = events.filter((event) => event.startDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 4)
+  const upcoming = events.filter((event) => (event.endDate || event.startDate) >= today).sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 4)
   const recentNotes = [...notes].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 3)
   const unreadNotes = notes.filter((note) => noteDirection(note, me, partner) === 'received' && !note.read)
   const month = today.slice(0, 7)
@@ -107,7 +107,7 @@ export default function Home() {
                   <button type="button" className="mini-item" key={event.id} style={{ width: '100%' }} onClick={() => navigate('calendar')}>
                     <span className="mini-item__dot" style={{ background: categoryMeta(event.category, EVENT_CATEGORIES).color }} />
                     <span style={{ minWidth: 0 }}><strong>{event.title}</strong><small>{formatDate(event.startDate)} · {timeLabel(event.startTime) || 'All day'}</small></span>
-                    <span className="mini-item__end">{daysUntil(event.startDate) === 0 ? 'Today' : `${daysUntil(event.startDate)}d`}</span>
+                     <span className="mini-item__end">{daysUntil(event.startDate) <= 0 ? 'Today' : `${daysUntil(event.startDate)}d`}</span>
                   </button>
                 ))}
               </div>
