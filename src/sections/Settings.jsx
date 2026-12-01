@@ -3,9 +3,10 @@ import { Bell, Copy, Home as HomeIcon, KeyRound, LogOut, Palette, ShieldCheck, T
 import { updatePassword, signOut } from 'firebase/auth'
 import { auth, destroy, getInvite, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
-import { relativeTime } from '../lib/utils'
+import { prepareImage } from '../lib/images'
+import { normalizeMember, relativeTime } from '../lib/utils'
 import {
-  Avatar, Badge, Button, Card, Field, Input, PageHeader, Select, Toggle, useToast,
+  Avatar, Badge, Button, Card, Field, Input, PageHeader, Toggle, useToast,
 } from '../components/UI'
 
 const ACCENTS = [
@@ -94,69 +95,66 @@ export default function Settings() {
     const file = event.target.files?.[0]
     if (!file) return
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => {
-          const image = new Image()
-          image.onload = () => {
-            const size = 256
-            const canvas = document.createElement('canvas')
-            canvas.width = size
-            canvas.height = size
-            const ctx = canvas.getContext('2d')
-            const scale = Math.max(size / image.width, size / image.height)
-            const width = image.width * scale
-            const height = image.height * scale
-            ctx.drawImage(image, (size - width) / 2, (size - height) / 2, width, height)
-            resolve(canvas.toDataURL('image/jpeg', 0.82))
-          }
-          image.onerror = reject
-          image.src = reader.result
-        }
-        reader.onerror = reject
-        reader.readAsDataURL(file)
-      })
+      const dataUrl = await prepareImage(file, { maxDimension: 256, square: true })
       setProfile((current) => ({ ...current, photoURL: dataUrl }))
       toast('Photo ready — tap Save profile')
-    } catch { toast('Could not read that image', 'error') }
+    } catch (err) { toast(err?.message || 'Could not read that image', 'error') }
+    finally { event.target.value = '' }
   }
 
   const joinPartner = async (event) => {
     event.preventDefault()
     const code = joinCode.trim().toUpperCase()
-    if (code.length < 6) { toast('Enter the 6-character invite code', 'error'); return }
+    if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) { toast('Enter the 6-character invite code', 'error'); return }
     setJoining(true)
+    let targetHouseholdId = ''
+    let targetMemberCreated = false
+    let profileMoved = false
     try {
       const invite = (await getInvite(code)).val()
       if (!invite?.householdId) { toast('No household found with that code', 'error'); return }
       if (Number(invite.seats || 1) >= 2) { toast('That household already has two members', 'error'); return }
-      if (householdId && householdId !== invite.householdId) {
-        await destroy(`households/${householdId}/members/${me.uid}`).catch(() => {})
-      }
-      await patch(`users/${me.uid}`, { householdId: invite.householdId })
-      await patch(`households/${invite.householdId}/members/${me.uid}`, {
+      targetHouseholdId = invite.householdId
+      await patch(`households/${targetHouseholdId}/members/${me.uid}`, {
         uid: me.uid, name: me.name || 'Member', email: me.email || '', photoURL: me.photoURL || '',
         role: 'member', joinedAt: stamp(),
       })
+      targetMemberCreated = true
+      await patch(`users/${me.uid}`, { householdId: targetHouseholdId })
+      profileMoved = true
       await patch(`inviteCodes/${code}`, { seats: 2 }).catch(() => {})
+      if (householdId && householdId !== targetHouseholdId) {
+        await destroy(`households/${householdId}/members/${me.uid}`).catch(() => {})
+      }
       toast('Joined — reloading your space…')
       setTimeout(() => window.location.reload(), 800)
-    } catch (err) { toast(err?.message || 'Could not join that household', 'error') }
+    } catch (err) {
+      if (targetMemberCreated && !profileMoved && targetHouseholdId) {
+        await destroy(`households/${targetHouseholdId}/members/${me.uid}`).catch(() => {})
+      }
+      toast(err?.message || 'Could not join that household', 'error')
+    }
     finally { setJoining(false) }
   }
 
-  const addPartner = () => {
+  const addPartner = async () => {
     if (!household?.inviteCode) { toast('Invite code is still loading — try again in a moment', 'info'); return }
-    sessionStorage.setItem('ourspace.partnerJoin', JSON.stringify({
-      householdId, inviteCode: household.inviteCode, name: household.name,
-    }))
-    toast('Enter a username and password for the new profile')
-    signOut(auth)
+    try {
+      sessionStorage.setItem('ourspace.partnerJoin', JSON.stringify({
+        householdId, inviteCode: household.inviteCode, name: household.name,
+      }))
+      await signOut(auth)
+    } catch (err) {
+      toast(err?.message || 'Could not start partner setup', 'error')
+    }
   }
 
   const setPref = (key, value) => patch(`users/${me.uid}/preferences`, { [key]: value }).catch((err) => toast(err.message, 'error'))
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
-  const memberList = data.members || []
+  const memberList = (data.members || []).map(normalizeMember)
+  const isUsernameAccount = me?.email?.endsWith('@ourspace.app')
+  const accountLabel = isUsernameAccount ? 'Username' : 'Email address'
+  const accountValue = isUsernameAccount ? me.email.slice(0, -'@ourspace.app'.length) : me?.email
 
   return (
     <>
@@ -166,7 +164,7 @@ export default function Settings() {
           <Card title="Your profile" subtitle="How you appear to your partner" icon={UserRound}>
             <div className="row" style={{ marginBottom: 18 }}>
               <Avatar name={profile.name || me?.name} src={profile.photoURL} size={76} />
-              <div><strong>{me?.name}</strong><p className="small muted">{me?.email}</p><Badge tone="sage">Household member</Badge></div>
+              <div><strong>{me?.name}</strong>{!isUsernameAccount && <p className="small muted">{me?.email}</p>}<Badge tone="sage">Household member</Badge></div>
             </div>
             <form onSubmit={saveProfile} className="form-grid">
               <Field label="Display name" required><Input value={profile.name} onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))} /></Field>
@@ -176,13 +174,13 @@ export default function Settings() {
                   <Avatar name={profile.name || me?.name} src={profile.photoURL} size={62} />
                   <div className="photo-upload__actions">
                     <label className="btn btn--secondary btn--sm" htmlFor="photo-upload"><Upload size={15} /> Choose photo</label>
-                    <input id="photo-upload" type="file" accept="image/*" onChange={uploadPhoto} hidden />
+                    <input id="photo-upload" type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPhoto} hidden />
                     {profile.photoURL && (
                       <button type="button" className="btn btn--ghost btn--sm" onClick={() => setProfile((p) => ({ ...p, photoURL: '' }))}>
                         <Trash2 size={15} /> Remove
                       </button>
                     )}
-                    <span className="field__hint">JPG or PNG. We square it and resize it for you.</span>
+                    <span className="field__hint">JPG, PNG, or WebP. We square it and resize it for you.</span>
                   </div>
                 </div>
               </div>
@@ -203,8 +201,8 @@ export default function Settings() {
             <div className="stack" style={{ gap: 10 }}>
               {memberList.map((member) => (
                 <div className="settings-row" key={member.id}>
-                  <Avatar name={member.name} src={member.photoURL} size={38} online={member.id === me?.uid ? true : partnerOnline} />
-                  <div className="settings-row__info"><strong>{member.name}{member.id === me?.uid ? ' (you)' : ''}</strong><small>{member.email} · joined {relativeTime(member.joinedAt)}</small></div>
+                  <Avatar name={member.name} src={member.photoURL} size={38} online={member.uid === me?.uid ? true : partnerOnline} />
+                  <div className="settings-row__info"><strong>{member.name}{member.uid === me?.uid ? ' (you)' : ''}</strong><small>{member.email ? `${member.email} · ` : ''}joined {relativeTime(member.joinedAt)}</small></div>
                   <Badge tone="sage">{member.role || 'member'}</Badge>
                 </div>
               ))}
@@ -212,7 +210,7 @@ export default function Settings() {
           </Card>
 
           <Card title="Account" subtitle="Sign in details and security" icon={ShieldCheck}>
-            <div className="settings-row"><div className="settings-row__info"><strong>Email address</strong><small>{me?.email}</small></div></div>
+            <div className="settings-row"><div className="settings-row__info"><strong>{accountLabel}</strong><small>{accountValue || '—'}</small></div></div>
             <form onSubmit={changePassword} className="form-grid" style={{ marginTop: 14 }}>
               <Field label="New password"><Input type="password" value={password.next} onChange={(e) => setPassword((p) => ({ ...p, next: e.target.value }))} autoComplete="new-password" /></Field>
               <Field label="Confirm new password"><Input type="password" value={password.confirm} onChange={(e) => setPassword((p) => ({ ...p, confirm: e.target.value }))} autoComplete="new-password" /></Field>
@@ -226,13 +224,13 @@ export default function Settings() {
         <div className="stack">
           <Card title="Preferences" subtitle="The little details that make it yours" icon={Palette}>
             <Toggle checked={prefs.theme === 'dark'} onChange={(checked) => { setPref('theme', checked ? 'dark' : 'light'); setTheme(checked ? 'dark' : 'light') }} label="Dark mode" description="A softer look for the evenings" />
-            <Toggle checked={prefs.notifications !== false} onChange={(checked) => setPref('notifications', checked)} label="Notifications" description="In-app updates when your partner adds something" />
-            <div className="settings-row"><div className="settings-row__info"><strong>Currency</strong><small>All amounts are shown in South African Rand</small></div><Select value="ZAR" onChange={() => {}} aria-label="Currency"><option value="ZAR">ZAR — South African Rand (R)</option></Select></div>
+            <Toggle checked={prefs.notifications !== false} onChange={(checked) => setPref('notifications', checked)} label="Notifications" description="Show unread badges, note pop-ups and event reminders" />
+            <div className="settings-row"><div className="settings-row__info"><strong>Currency</strong><small>All amounts are shown in South African Rand</small></div><Badge tone="neutral">ZAR · R</Badge></div>
           </Card>
 
           <Card title="Your partner" subtitle="A quick look at the other half of your space" icon={Users}>
             {partner ? (
-              <div className="row"><Avatar name={partner.name} src={partner.photoURL} size={56} online={partnerOnline} /><div><strong>{partner.name}</strong><p className="small muted">{partner.email}</p><Badge tone={partnerOnline ? 'sage' : 'neutral'}>{partnerOnline ? 'Online now' : 'Away'}</Badge></div></div>
+                <div className="row"><Avatar name={partner.name} src={partner.photoURL} size={56} online={partnerOnline} /><div><strong>{partner.name}</strong>{partner.email && <p className="small muted">{partner.email}</p>}<Badge tone={partnerOnline ? 'sage' : 'neutral'}>{partnerOnline ? 'Online now' : 'Away'}</Badge></div></div>
             ) : (
               <div className="stack" style={{ gap: 12 }}>
                 <EmptyPartner />
@@ -244,7 +242,7 @@ export default function Settings() {
           {(!partner || memberList.length < 2) && (
             <Card title="Join your partner" subtitle="Have a code from them? Add it here" icon={Users}>
               <form onSubmit={joinPartner} className="stack" style={{ gap: 10 }}>
-                <Field label="Invite code" hint="Six characters, from their Settings page"><input className="input code-input" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="ABC234" maxLength={6} autoCapitalize="characters" spellCheck={false} /></Field>
+                <Field label="Invite code" hint="Six characters, from their Settings page"><input className="input code-input" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, ''))} placeholder="ABC234" maxLength={6} autoCapitalize="characters" spellCheck={false} /></Field>
                 <Button type="submit" disabled={joining}>{joining ? 'Joining…' : 'Join household'}</Button>
               </form>
             </Card>
