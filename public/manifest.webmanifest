@@ -3,7 +3,7 @@
   "short_name": "OURSPACE",
   "description": "One quiet place for your household to plan, remember, budget and share the everyday.",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./#/login",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
