@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  ArrowRight, CalendarDays, HeartHandshake, Home, LogOut, Mail, ShieldCheck, Sparkles, Wallet,
+  ArrowLeft, ArrowRight, CalendarDays, Check, HeartHandshake, Home, LogOut, Mail, ShieldCheck, Sparkles, Wallet,
 } from 'lucide-react'
 import { getApps, initializeApp } from 'firebase/app'
 import {
@@ -10,6 +10,7 @@ import {
 import { getDatabase, ref, set as setDatabase, update } from 'firebase/database'
 import { app, auth, create, destroy, getInvite, makeCode, patch, stamp, write } from '../firebase/app'
 import { Button, Field, Input, useToast } from '../components/UI'
+import Landing from './Landing'
 
 function Brand() {
   return (
@@ -17,7 +18,7 @@ function Brand() {
       <span className="brand__mark"><Home size={19} /></span>
       <span>
         <span className="brand__name" style={{ display: 'block' }}>OURSPACE</span>
-        <span className="brand__tag">A shared life, beautifully organised</span>
+        <span className="brand__tag">A little space for us</span>
       </span>
     </div>
   )
@@ -66,6 +67,12 @@ const readJoin = () => {
   } catch { return null }
 }
 
+const publicAuthRoute = () => {
+  if (typeof window === 'undefined') return ''
+  const route = window.location.hash.replace(/^#\/?/, '')
+  return route === 'login' || route === 'signup' ? route : ''
+}
+
 const usernameToEmail = (username) => {
   const slug = username.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'member'
   return `${slug}@ourspace.app`
@@ -73,13 +80,50 @@ const usernameToEmail = (username) => {
 
 export function AuthScreen() {
   const [join] = useState(readJoin)
-  const [mode, setMode] = useState(join ? 'partner' : 'login')
+  const [mode, setMode] = useState(() => (join ? 'partner' : publicAuthRoute() === 'signup' ? 'register' : 'login'))
+  const [showAuth, setShowAuth] = useState(() => Boolean(join) || Boolean(publicAuthRoute()))
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
   const toast = useToast()
   const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }))
+  const openAuth = (nextMode) => {
+    setMode(nextMode)
+    setError('')
+    setSent(false)
+    setShowAuth(true)
+    if (!join) window.location.hash = nextMode === 'register' ? '/signup' : '/login'
+  }
+  const backToLanding = () => {
+    if (join) return
+    setMode('login')
+    setShowAuth(false)
+    setError('')
+    setSent(false)
+    window.location.hash = '/'
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  useEffect(() => {
+    const syncPublicRoute = () => {
+      if (join) return
+      const route = publicAuthRoute()
+      if (route) {
+        setMode(route === 'signup' ? 'register' : 'login')
+        setShowAuth(true)
+      } else {
+        setShowAuth(false)
+      }
+    }
+    window.addEventListener('hashchange', syncPublicRoute)
+    return () => window.removeEventListener('hashchange', syncPublicRoute)
+  }, [join])
+  const startSignup = () => {
+    openAuth('register')
+    if (window.innerWidth <= 900) {
+      window.requestAnimationFrame(() => document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth' }))
+    }
+  }
 
   const submit = async (event) => {
     event.preventDefault()
@@ -149,7 +193,7 @@ export function AuthScreen() {
           householdId: null, createdAt: stamp(),
           preferences: { theme: 'light', notifications: true, currency: 'ZAR', accent: 'sage' },
         })
-        toast('Welcome to Ourspace')
+         toast('Welcome to OURSPACE')
       } else {
         const email = form.email.includes('@') ? form.email.trim() : usernameToEmail(form.email.trim())
         await signInWithEmailAndPassword(auth, email, form.password)
@@ -161,23 +205,63 @@ export function AuthScreen() {
     } finally { setBusy(false) }
   }
 
+  if (!showAuth && !join) {
+    return <Landing onLogin={() => openAuth('login')} onStart={() => openAuth('register')} />
+  }
+
   return (
     <div className="auth-screen">
       <aside className="auth-art">
-        <Brand />
-        <div>
-          <h2>Your home life,<br />beautifully organised.</h2>
-          <p>One quiet place for the two of you to plan, remember, budget and share the everyday.</p>
+        <div className="auth-art__top">
+          <Brand />
+          <span className="auth-art__badge"><i /> MADE FOR TWO</span>
         </div>
+
+        <div className="auth-art__body">
+          <div className="auth-art__copy">
+            <span className="auth-art__eyebrow"><Sparkles size={13} /> A softer way to do life together</span>
+            <h2>Make room for <em>what matters.</em></h2>
+            <p>Bring plans, little reminders and the everyday details into one calm place you both call home.</p>
+            <button type="button" className="auth-art__cta" onClick={startSignup}>
+              Create your shared space <ArrowRight size={17} />
+            </button>
+            <span className="auth-art__promise"><ShieldCheck size={14} /> Private by design. Just the two of you.</span>
+          </div>
+
+          <div className="auth-preview" role="group" aria-label="A preview of the OURSPACE shared home">
+            <div className="auth-preview__top">
+              <div>
+                <span className="auth-preview__kicker">YOUR SHARED SPACE</span>
+                <strong>A week that feels lighter</strong>
+              </div>
+              <div className="auth-preview__avatars" aria-label="Two household members"><i>D</i><i>J</i></div>
+            </div>
+            <div className="auth-preview__event">
+               <span className="auth-preview__date"><small>FRI</small><strong>16</strong></span>
+              <span className="auth-preview__event-copy"><small>6:30 PM · PLANS</small><strong>Dinner at home</strong></span>
+              <span className="auth-preview__together">TOGETHER</span>
+            </div>
+            <div className="auth-preview__bottom">
+              <div className="auth-preview__tasks">
+                <span className="auth-preview__section">A FEW LITTLE THINGS</span>
+                <div><i className="is-done"><Check size={10} /></i><span>Water the plants</span></div>
+                <div><i /><span>Pick up groceries</span></div>
+              </div>
+              <div className="auth-preview__note"><span>JUST A NOTE</span><strong>Saved you the last slice ♡</strong></div>
+            </div>
+          </div>
+        </div>
+
         <div className="auth-art__features">
           {features.map(({ icon: Icon, label }) => (
             <div className="auth-art__feature" key={label}><span><Icon size={15} /></span>{label}</div>
           ))}
         </div>
       </aside>
-      <main className="auth-panel">
+      <main className="auth-panel" id="auth-panel">
         <div className="auth-card">
-          <span className="brand__mark" style={{ marginBottom: 22 }}><Sparkles size={19} /></span>
+          {!join && <button type="button" className="auth-back" onClick={backToLanding}><ArrowLeft size={15} /> Back to OURSPACE</button>}
+          <span className="auth-card__eyebrow">{mode === 'login' ? 'YOUR HOME, RIGHT WHERE YOU LEFT IT' : 'A GOOD THING STARTS HERE'}</span>
           <h1>{mode === 'partner' ? 'Add your profile' : mode === 'register' ? 'Create your space' : mode === 'forgot' ? 'Reset password' : 'Welcome back'}</h1>
           <p>{mode === 'partner' ? `Joining ${join?.name || 'your partner’s space'} — just a username and password.` : mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in. Username-only profiles cannot receive reset emails.' : 'Sign in to see what the two of you have planned.'}</p>
           {error && <div className="auth-error" role="alert">{error}</div>}
@@ -281,9 +365,9 @@ export function HouseholdSetup({ user, profile, onLogout }) {
 
   return (
     <div className="auth-screen">
-      <aside className="auth-art">
-        <Brand />
-        <div><h2>Two people.<br />One shared space.</h2><p>Create your household, then invite your partner with a private six-character code.</p></div>
+        <aside className="auth-art">
+          <Brand />
+          <div><h2>Two people.<br />One shared space.</h2><p>Create your household, then invite your partner with a private six-character code.</p></div>
         <div className="auth-art__features">{features.map(({ icon: Icon, label }) => <div className="auth-art__feature" key={label}><span><Icon size={15} /></span>{label}</div>)}</div>
       </aside>
       <main className="auth-panel">
