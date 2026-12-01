@@ -36,6 +36,11 @@ export default function App() {
   const [connected, setConnected] = useState(true)
   const [themeOverride, setThemeOverride] = useState(null)
   const repairAttempt = useRef('')
+  const hiddenSections = useMemo(() => (
+    Array.isArray(profile?.preferences?.hiddenSections)
+      ? profile.preferences.hiddenSections.filter((id) => ['calendar', 'notes', 'budget', 'tasks', 'gallery'].includes(id))
+      : []
+  ), [profile?.preferences?.hiddenSections])
 
   usePresence(householdId, user?.uid)
 
@@ -118,17 +123,25 @@ export default function App() {
 
   const navigate = (next) => {
     if (!SECTIONS.includes(next)) return
-    window.location.hash = `/${next}`
-    setSection(next)
+    const destination = hiddenSections.includes(next) ? 'home' : next
+    window.location.hash = `/${destination}`
+    setSection(destination)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  useEffect(() => {
+    if (!hiddenSections.includes(section)) return
+    window.location.hash = '/home'
+    setSection('home')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [hiddenSections, section])
 
   const openForm = (type, options = {}) => setForm({ type, ...options })
 
   const value = useMemo(() => ({
-    user, profile, me, partner, household: meta, householdId, data, section, navigate,
+    user, profile, me, partner, household: meta, householdId, data, section, hiddenSections, navigate,
     openForm, online: connected, setTheme: setThemeOverride,
-  }), [user, profile, me, partner, meta, householdId, data, section, connected])
+  }), [user, profile, me, partner, meta, householdId, data, section, hiddenSections, connected])
 
   if (authLoading) return <LoadingScreen label="Opening your space…" />
   if (authError && !profile) return <ErrorScreen message={authError} onRetry={retry} />
