@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bell, CalendarDays, CheckCheck, ChevronDown, ChevronUp, Download, Home, ListTodo, LogOut,
-  NotebookPen, Plus, RefreshCw, Settings, Sparkles, Wallet,
+  Images, NotebookPen, Plus, RefreshCw, Settings, Sparkles, Wallet,
 } from 'lucide-react'
 import { signOut } from 'firebase/auth'
 import { auth, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
 import { relativeTime, noteDirection } from '../lib/utils'
-import { Avatar, Badge, IconButton } from './UI'
+import { Avatar, Badge, IconButton, useToast } from './UI'
 import NoteAlerts from './NoteAlerts'
+import MissedDigest from './MissedDigest'
 
 export const NAV = [
   { id: 'home', label: 'Home', icon: Home },
@@ -16,6 +17,7 @@ export const NAV = [
   { id: 'notes', label: 'Notes', icon: NotebookPen },
   { id: 'budget', label: 'Budget', icon: Wallet },
   { id: 'tasks', label: 'To-do', icon: ListTodo },
+  { id: 'gallery', label: 'Gallery', icon: Images },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
@@ -31,6 +33,7 @@ const QUICK = [
 
 function NotificationPanel({ onClose }) {
   const { data, me, householdId, navigate } = useApp()
+  const toast = useToast()
   const notifications = data.notifications || []
   const mine = [...notifications].filter((n) => n.recipient === me?.uid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   const unread = mine.filter((n) => !n.read).length
@@ -44,16 +47,28 @@ function NotificationPanel({ onClose }) {
       try { window.sessionStorage.setItem('ourspace:notes-tab', 'from') } catch { /* storage unavailable */ }
       window.dispatchEvent(new CustomEvent('ourspace:notes-tab-changed', { detail: { tab: 'from' } }))
     }
-    const target = { note: 'notes', task: 'tasks', event: 'calendar', expense: 'budget', income: 'budget', contribution: 'budget' }[notification.type]
+    const target = {
+      note: 'notes', task: 'tasks', taskDone: 'tasks', event: 'calendar', calendar: 'calendar',
+      expense: 'budget', income: 'budget', budget: 'budget', contribution: 'budget', savings: 'budget',
+    }[notification.type]
     if (target) navigate(target)
     onClose?.()
   }
 
+  const markAllRead = async () => {
+    const pending = mine.filter((notification) => !notification.read)
+    const results = await Promise.allSettled(pending.map((notification) => (
+      patch(`households/${householdId}/notifications/${notification.id}`, { read: true })
+    )))
+    const failed = results.filter((result) => result.status === 'rejected').length
+    toast(failed ? `${failed} notification${failed === 1 ? '' : 's'} could not be updated` : 'Notifications marked as read', failed ? 'error' : 'success')
+  }
+
   return (
-    <div className="dropdown dropdown--notifications">
+    <div id="notifications-panel" className="dropdown dropdown--notifications" role="region" aria-label="Notifications">
       <div className="row row--between" style={{ padding: '7px 10px 11px' }}>
         <strong style={{ fontSize: 13 }}>Notifications</strong>
-        {unread > 0 && <button type="button" className="card__link" onClick={() => mine.filter((n) => !n.read).forEach((n) => patch(`households/${householdId}/notifications/${n.id}`, { read: true }))}><CheckCheck size={14} /> Mark all read</button>}
+        {unread > 0 && <button type="button" className="card__link" onClick={markAllRead}><CheckCheck size={14} /> Mark all read</button>}
       </div>
       <div style={{ maxHeight: 340, overflowY: 'auto' }}>
         {mine.length === 0 && <p className="muted small center" style={{ padding: 22 }}>You're all caught up.</p>}
@@ -71,6 +86,7 @@ function NotificationPanel({ onClose }) {
 
 export default function Shell({ children }) {
   const { me, partner, household, data, section, navigate, openForm, online } = useApp()
+  const toast = useToast()
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [installEvent, setInstallEvent] = useState(null)
@@ -78,12 +94,20 @@ export default function Shell({ children }) {
     try { return localStorage.getItem('ourspace:header-collapsed') === '1' } catch { return false }
   })
   const panelRef = useRef(null)
+  const quickMenuRef = useRef(null)
+  const quickButtonRef = useRef(null)
+  const quickHeaderButtonRef = useRef(null)
   const headerRef = useRef(null)
   const [headerHeight, setHeaderHeight] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia?.('(max-width: 900px)').matches ? 66 : 78
   ))
-  const unreadNotes = (data.notes || []).filter((note) => noteDirection(note, me, partner) === 'received' && !note.read).length
-  const unreadNotifications = (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
+  const notificationsEnabled = me?.preferences?.notifications !== false
+  const unreadNotes = notificationsEnabled
+    ? (data.notes || []).filter((note) => noteDirection(note, me, partner) === 'received' && !note.read).length
+    : 0
+  const unreadNotifications = notificationsEnabled
+    ? (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
+    : 0
 
   useEffect(() => {
     if (!notifyOpen) return undefined
@@ -91,6 +115,23 @@ export default function Shell({ children }) {
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [notifyOpen])
+
+  useEffect(() => {
+    if (!quickOpen) return undefined
+    const close = (event) => {
+      const insideMenu = quickMenuRef.current?.contains(event.target)
+      const insideFab = quickButtonRef.current?.contains(event.target)
+      const insideHeaderButton = quickHeaderButtonRef.current?.contains(event.target)
+      if (!insideMenu && !insideFab && !insideHeaderButton) setQuickOpen(false)
+    }
+    const onKey = (event) => { if (event.key === 'Escape') setQuickOpen(false) }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [quickOpen])
 
   useEffect(() => {
     if (window.matchMedia?.('(display-mode: standalone)').matches) return undefined
@@ -121,6 +162,44 @@ export default function Shell({ children }) {
     return () => observer.disconnect()
   }, [])
 
+  useEffect(() => {
+    if (!me?.uid || !notificationsEnabled) return undefined
+    const storageKey = `ourspace:event-reminders:${me.uid}`
+    let seen
+    try { seen = new Set(JSON.parse(localStorage.getItem(storageKey) || '[]')) }
+    catch { seen = new Set() }
+    const timers = []
+    const offsets = { '30m': 30 * 60 * 1000, '1h': 60 * 60 * 1000, '1d': 24 * 60 * 60 * 1000 }
+
+    const remember = (eventId) => {
+      seen.add(eventId)
+      try { localStorage.setItem(storageKey, JSON.stringify([...seen].slice(-500))) } catch { /* storage unavailable */ }
+    }
+
+    ;(data.calendar || []).forEach((event) => {
+      const offset = offsets[event.reminder]
+      const reminderId = `${event.id}:${event.startDate}:${event.startTime || ''}:${event.reminder}:${event.updatedAt || ''}`
+      if (!event.id || !offset || !event.startDate || seen.has(reminderId)) return
+      const startsAt = new Date(`${event.startDate}T${event.startTime || '09:00'}:00`).getTime()
+      if (!Number.isFinite(startsAt) || startsAt <= Date.now()) return
+      const reminderAt = startsAt - offset
+      let timer
+      const checkReminder = () => {
+        const remaining = reminderAt - Date.now()
+        if (remaining > 0) {
+          timer = setTimeout(checkReminder, Math.min(remaining, 6 * 60 * 60 * 1000))
+          timers.push(timer)
+          return
+        }
+        remember(reminderId)
+        const minutes = Math.max(1, Math.ceil((startsAt - Date.now()) / 60000))
+        toast(`Coming up: ${event.title} in ${minutes < 60 ? `${minutes} min` : `${Math.ceil(minutes / 60)} hr`}`, 'info')
+      }
+      checkReminder()
+    })
+    return () => timers.forEach(clearTimeout)
+  }, [data.calendar, me?.uid, notificationsEnabled, toast])
+
   const today = new Date().toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const activeNav = NAV.find((item) => item.id === section)
@@ -134,7 +213,7 @@ export default function Shell({ children }) {
         </div>
         <nav className="nav" aria-label="Main navigation">
           {NAV.map(({ id, label, icon: Icon }) => (
-            <button type="button" key={id} className={`nav__item ${section === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
+            <button type="button" key={id} className={`nav__item ${section === id ? 'is-active' : ''}`} aria-current={section === id ? 'page' : undefined} onClick={() => navigate(id)}>
               <Icon size={18} /><span className="nav__label">{label}</span>
               {id === 'notes' && unreadNotes > 0 && <Badge tone="rose">{unreadNotes}</Badge>}
             </button>
@@ -151,13 +230,23 @@ export default function Shell({ children }) {
       </aside>
 
       <div className="main">
-        <header className={`topbar ${headerCollapsed ? 'topbar--collapsed' : ''}`} ref={headerRef}>
+        <header
+          id="app-header"
+          className={`topbar ${headerCollapsed ? 'topbar--collapsed' : ''}`}
+          ref={headerRef}
+          aria-hidden={headerCollapsed}
+          inert={headerCollapsed}
+        >
           <div className="topbar__date"><strong>{today.split(',')[0]}</strong>{today.split(',').slice(1).join(',')}</div>
           <div className="topbar__spacer" />
           {!online && <span className="topbar__offline">Offline</span>}
           {installEvent && (
             <button type="button" className="btn btn--ghost btn--sm topbar__install"
-              onClick={async () => { installEvent.prompt(); await installEvent.userChoice; setInstallEvent(null) }}>
+              onClick={async () => {
+                try { installEvent.prompt(); await installEvent.userChoice }
+                catch { /* Installation can be dismissed or unsupported. */ }
+                finally { setInstallEvent(null) }
+              }}>
               <Download size={15} /><span>Install</span>
             </button>
           )}
@@ -169,11 +258,18 @@ export default function Shell({ children }) {
           )}
           <IconButton icon={RefreshCw} label="Sync now" onClick={() => window.dispatchEvent(new Event('ourspace:data-changed'))} />
           <div style={{ position: 'relative' }} ref={panelRef}>
-            <IconButton icon={Bell} label="Notifications" className={`notification-btn ${notifyOpen ? 'is-active' : ''}`} onClick={() => setNotifyOpen((open) => !open)} />
+            <IconButton
+              icon={Bell}
+              label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : 'Notifications'}
+              className={`notification-btn ${notifyOpen ? 'is-active' : ''}`}
+              aria-expanded={notifyOpen}
+              aria-controls="notifications-panel"
+              onClick={() => setNotifyOpen((open) => !open)}
+            />
             {unreadNotifications > 0 && <i />}
             {notifyOpen && <NotificationPanel onClose={() => setNotifyOpen(false)} />}
           </div>
-          <IconButton icon={Plus} label="Quick add" className="topbar__quick" onClick={() => setQuickOpen((open) => !open)} />
+          <IconButton icon={Plus} label="Quick add" className="topbar__quick" ref={quickHeaderButtonRef} aria-expanded={quickOpen} aria-controls="quick-menu" onClick={() => setQuickOpen((open) => !open)} />
           <Avatar name={me?.name || 'Me'} src={me?.photoURL} size={36} online />
           <span className="small muted" style={{ maxWidth: 120 }}>{activeNav?.label}</span>
           <IconButton
@@ -181,6 +277,7 @@ export default function Shell({ children }) {
             label={headerCollapsed ? 'Expand header' : 'Collapse header'}
             className="topbar__collapse"
             aria-expanded={!headerCollapsed}
+            aria-controls="app-header"
             onClick={() => setHeaderCollapsed((value) => !value)}
           />
         </header>
@@ -189,7 +286,7 @@ export default function Shell({ children }) {
 
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {NAV.map(({ id, label, icon: Icon }) => (
-          <button type="button" key={id} className={`bottom-nav__item ${section === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
+          <button type="button" key={id} className={`bottom-nav__item ${section === id ? 'is-active' : ''}`} aria-current={section === id ? 'page' : undefined} onClick={() => navigate(id)}>
             <Icon size={19} /><span>{label}</span>
             {id === 'notes' && unreadNotes > 0 && <span className="bottom-nav__badge">{unreadNotes}</span>}
           </button>
@@ -197,7 +294,7 @@ export default function Shell({ children }) {
       </nav>
 
       {quickOpen && (
-        <div className="fab-menu" role="menu">
+        <div id="quick-menu" className="fab-menu" role="menu" ref={quickMenuRef}>
           {QUICK.filter(({ type }) => type !== 'partnerNote' || partner).map(({ type, label, icon: Icon }) => (
             <button type="button" role="menuitem" className="fab-menu__item" key={type} onClick={() => { openForm(type); setQuickOpen(false) }}>
               <span><Icon size={15} /></span>{label}
@@ -205,11 +302,12 @@ export default function Shell({ children }) {
           ))}
         </div>
       )}
-      <button type="button" className={`fab ${quickOpen ? 'is-open' : ''}`} aria-label="Quick add" aria-expanded={quickOpen} onClick={() => setQuickOpen((open) => !open)}>
+      <button type="button" className={`fab ${quickOpen ? 'is-open' : ''}`} aria-label="Quick add" aria-expanded={quickOpen} aria-controls="quick-menu" onClick={() => setQuickOpen((open) => !open)} ref={quickButtonRef}>
         <Plus size={24} />
       </button>
 
-      <NoteAlerts />
+      {notificationsEnabled && <NoteAlerts />}
+      {notificationsEnabled && <MissedDigest />}
 
       {headerCollapsed && (
         <button
@@ -217,6 +315,7 @@ export default function Shell({ children }) {
           className="topbar-handle"
           aria-label="Show header"
           title="Show header"
+          aria-controls="app-header"
           aria-expanded="false"
           onClick={() => setHeaderCollapsed(false)}
         >
