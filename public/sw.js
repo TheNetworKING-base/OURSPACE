@@ -1,4 +1,4 @@
-const CACHE = 'ourspace-v1'
+const CACHE = 'outspace-v2'
 
 const SHELL = [
   './',
