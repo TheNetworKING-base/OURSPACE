@@ -50,12 +50,12 @@ export async function partnerUid(householdId, uid) {
 
 export const notificationId = (type, entityId, recipient) => `${type}__${entityId || 'general'}__${recipient}`.replace(/[^a-zA-Z0-9_-]/g, '_')
 
-export async function notify({ householdId, recipient, type, title, body, entityId = '' }) {
+export async function notify({ householdId, recipient, type, title, body, entityId = '', sender = '', senderName = '' }) {
   if (!householdId || !recipient || !type) return
   const uniqueEntity = entityId || `event-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const id = notificationId(type, uniqueEntity, recipient)
   await write(`households/${householdId}/notifications/${id}`, {
-    id, recipient, type, title, body, entityId, read: false, createdAt: stamp(),
+    id, recipient, sender, senderName, type, title, body, entityId, read: false, createdAt: stamp(),
   })
 }
 
