@@ -10,7 +10,6 @@ import { normalizeMember, relativeTime, noteDirection } from '../lib/utils'
 import { Avatar, Badge, IconButton, useToast } from './UI'
 import NoteAlerts from './NoteAlerts'
 import MissedDigest from './MissedDigest'
-import CreatorCredit from './CreatorCredit'
 
 export const NAV = [
   { id: 'home', label: 'Home', icon: Home },
@@ -275,7 +274,6 @@ export default function Shell({ children }) {
           </div>
           <div className="sidebar__status"><span className={`status-dot ${online ? '' : 'status-dot--off'}`} />{online ? 'Connected · live updates' : 'Reconnecting…'}</div>
           <button type="button" className="nav__item" onClick={() => signOut(auth)} style={{ marginTop: 8 }}><LogOut size={17} />Sign out</button>
-          <CreatorCredit className="creator-credit--sidebar" />
         </div>
       </aside>
 
