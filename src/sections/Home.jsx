@@ -95,9 +95,11 @@ export default function Home() {
           <span className="hero-card__eyebrow">{new Date().toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
           <h1>Hello, {firstName}.</h1>
           <p>{partner ? `${partner.name} is ${partnerOnline ? 'online right now' : 'away at the moment'}.` : 'Invite your partner to share this space.'} Everything you two need is right here — calm, clear and up to date.</p>
-          <div className="hero-card__actions">
-            {quickActions.map(({ label, icon: Icon, type }) => <Button key={type} size="sm" variant={type === 'event' ? 'primary' : 'secondary'} icon={Icon} onClick={() => openForm(type)}>{label}</Button>)}
-          </div>
+          {quickActions.length > 0 && (
+            <div className="hero-card__actions">
+              {quickActions.map(({ label, icon: Icon, type }) => <Button key={type} size="sm" variant={type === 'event' ? 'primary' : 'secondary'} icon={Icon} onClick={() => openForm(type)}>{label}</Button>)}
+            </div>
+          )}
         </div>
         <Card title="Today with us" subtitle={formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })} icon={Sparkles}>
           <div className="stat-grid">
@@ -108,7 +110,7 @@ export default function Home() {
             {notesVisible && <div className="stat"><span className="stat__label">Unread notes</span><span className="stat__value">{unreadNotes.length}</span><span className="stat__foot">From {partner?.name?.split(' ')[0] || 'partner'}</span></div>}
             {calendarVisible && <div className="stat"><span className="stat__label">Events ahead</span><span className="stat__value">{events.filter((e) => e.startDate >= today).length}</span><span className="stat__foot">On the calendar</span></div>}
           </div>
-          <div className="divider" />
+          {(tasksVisible || notesVisible || calendarVisible) && <div className="divider" />}
           <div className="row"><Avatar name={me?.name} src={me?.photoURL} size={30} online /><Avatar name={partner?.name} src={partner?.photoURL} size={30} online={partnerOnline} style={{ marginLeft: -8 }} /><span className="tiny muted">{household?.name || 'Our household'} · {data.members?.length || 1} members</span></div>
         </Card>
       </div>
