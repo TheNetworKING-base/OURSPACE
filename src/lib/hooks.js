@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { auth, listen, read, setPresence, stamp, write } from '../firebase/app'
 import { onAuthStateChanged } from 'firebase/auth'
 import { toList } from './utils'
@@ -16,55 +16,118 @@ const COLLECTIONS = [
   'tasks', 'savings', 'notifications', 'activity', 'presence', 'questions',
 ]
 
-export function useHouseholdData(householdId) {
+export function useHouseholdData(householdId, section) {
   const [data, setData] = useState({})
+  const [dataHouseholdId, setDataHouseholdId] = useState(householdId || '')
+  const [galleryReadyId, setGalleryReadyId] = useState('')
   const [loading, setLoading] = useState(Boolean(householdId))
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (!householdId) {
+      setDataHouseholdId('')
+      setGalleryReadyId('')
       setData({})
       setLoading(false)
+      setError('')
       return undefined
     }
+    let active = true
+    const initialized = new Set()
+    setDataHouseholdId(householdId)
+    setGalleryReadyId('')
+    setData({})
     setLoading(true)
     setError('')
     const unsubscribes = COLLECTIONS.map((key) =>
       listen(`households/${householdId}/${key}`, (snapshot) => {
+        if (!active) return
         setData((previous) => ({ ...previous, [key]: toList(snapshot) }))
-      }, (err) => setError(err?.message || 'Unable to sync household data'))
+        initialized.add(key)
+        if (initialized.size === COLLECTIONS.length) setLoading(false)
+      }, (err) => {
+        if (!active) return
+        setError(err?.message || 'Unable to sync household data')
+        initialized.add(key)
+        if (initialized.size === COLLECTIONS.length) setLoading(false)
+      })
     )
-    const timer = setTimeout(() => setLoading(false), 1200)
+    const timer = setTimeout(() => {
+      if (active) setLoading(false)
+    }, 10000)
     return () => {
+      active = false
       unsubscribes.forEach((unsubscribe) => unsubscribe())
       clearTimeout(timer)
     }
   }, [householdId])
 
   useEffect(() => {
+    if (!householdId || section !== 'gallery') return undefined
+    let active = true
+    const timer = setTimeout(() => {
+      if (active) {
+        setError((previous) => previous || 'Gallery is still syncing. Use Sync now to retry.')
+        setGalleryReadyId(householdId)
+      }
+    }, 10000)
+    const unsubscribe = listen(`households/${householdId}/gallery`, (snapshot) => {
+      if (!active) return
+      clearTimeout(timer)
+      setData((previous) => ({ ...previous, gallery: toList(snapshot) }))
+      setGalleryReadyId(householdId)
+      setError((previous) => previous === 'Gallery is still syncing. Use Sync now to retry.' ? '' : previous)
+    }, (err) => {
+      if (!active) return
+      clearTimeout(timer)
+      setError(err?.message || 'Unable to load the shared gallery')
+      setGalleryReadyId(householdId)
+    })
+    return () => {
+      active = false
+      clearTimeout(timer)
+      unsubscribe()
+    }
+  }, [householdId, section])
+
+  useEffect(() => {
     if (!householdId) return undefined
     let active = true
     const refresh = async () => {
-      const entries = await Promise.all(COLLECTIONS.map(async (key) => {
+      const failures = []
+      const collections = section === 'gallery' ? [...COLLECTIONS, 'gallery'] : COLLECTIONS
+      const entries = await Promise.all(collections.map(async (key) => {
         try {
           const snapshot = await read(`households/${householdId}/${key}`)
           return [key, toList(snapshot)]
-        } catch { return null }
+        } catch (err) {
+          failures.push(err)
+          return null
+        }
       }))
       if (!active) return
       const next = {}
       entries.filter(Boolean).forEach(([key, list]) => { next[key] = list })
       setData((previous) => ({ ...previous, ...next }))
-      setError('')
+      if (section === 'gallery' && entries.some((entry) => entry?.[0] === 'gallery')) setGalleryReadyId(householdId)
+      setError(failures[0]?.message || '')
     }
     window.addEventListener('ourspace:data-changed', refresh)
     return () => {
       active = false
       window.removeEventListener('ourspace:data-changed', refresh)
     }
-  }, [householdId])
+  }, [householdId, section])
 
-  return useMemo(() => ({ data, loading, error }), [data, loading, error])
+  return useMemo(() => {
+    const matchesHousehold = Boolean(householdId) && dataHouseholdId === householdId
+    const galleryLoading = matchesHousehold && section === 'gallery' && galleryReadyId !== householdId
+    return {
+      data: matchesHousehold ? data : {},
+      loading: Boolean(householdId) && (!matchesHousehold || loading || galleryLoading),
+      error: matchesHousehold ? error : '',
+    }
+  }, [data, dataHouseholdId, error, galleryReadyId, householdId, loading, section])
 }
 
 export function usePresence(householdId, uid) {
@@ -84,33 +147,33 @@ export function useAuthProfile() {
   const [session, setSession] = useState({ user: null, profile: null, loading: true })
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const cleanup = useRef(null)
 
   useEffect(() => {
     let active = true
-    let started = false
+    let activeUid = ''
     let unsubscribeAuth = () => {}
+    let unsubscribeProfile = () => {}
     let timer
 
-    const armTimeout = () => {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (!active) return
-        setSession((previous) => (previous.loading ? { ...previous, user: previous.user || auth.currentUser, loading: false } : previous))
-        setError((previous) => previous || 'Connection timed out. Check the internet connection and your Firebase rules, then try again.')
-      }, 10000)
-    }
-
     const start = (user) => {
-      if (!active || !user || started) return
-      started = true
+      if (!active || !user || activeUid === user.uid) return
+      activeUid = user.uid
       clearTimeout(timer)
-      cleanup.current?.()
-      cleanup.current = null
+      unsubscribeProfile()
+      unsubscribeProfile = () => {}
       setSession({ user, profile: null, loading: true })
       setError('')
-      cleanup.current = listen(`users/${user.uid}`, async (snapshot) => {
-        if (!active) return
+      timer = setTimeout(() => {
+        if (!active || activeUid !== user.uid) return
+        setSession((previous) => (
+          previous.user?.uid === user.uid && previous.loading
+            ? { ...previous, loading: false }
+            : previous
+        ))
+        setError((previous) => previous || 'Connection timed out. Check the internet connection and your Firebase rules, then try again.')
+      }, 10000)
+      unsubscribeProfile = listen(`users/${user.uid}`, async (snapshot) => {
+        if (!active || activeUid !== user.uid) return
         let profile = snapshot.val()
         if (!profile) {
           profile = {
@@ -124,34 +187,32 @@ export function useAuthProfile() {
           try {
             await write(`users/${user.uid}`, profile)
           } catch {
-            if (!active) return
+            if (!active || activeUid !== user.uid) return
             clearTimeout(timer)
             setError('Could not create your profile. Check that the database rules are published.')
             setSession({ user, profile: null, loading: false })
             return
           }
         }
-        if (!active) return
+        if (!active || activeUid !== user.uid) return
         clearTimeout(timer)
         setSession({ user, profile, loading: false })
         setError('')
       }, (err) => {
-        if (!active) return
+        if (!active || activeUid !== user.uid) return
         clearTimeout(timer)
         setError(err?.message || 'Unable to load your profile')
         setSession({ user, profile: null, loading: false })
       })
-      armTimeout()
     }
 
-    armTimeout()
     unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (!active) return
       if (!user) {
-        started = true
+        activeUid = ''
         clearTimeout(timer)
-        cleanup.current?.()
-        cleanup.current = null
+        unsubscribeProfile()
+        unsubscribeProfile = () => {}
         setSession({ user: null, profile: null, loading: false })
         setError('')
         return
@@ -165,14 +226,10 @@ export function useAuthProfile() {
     })
 
     const bootstrap = setTimeout(() => {
-      if (!active || started) return
+      if (!active || activeUid) return
       const current = auth.currentUser
       if (current) start(current)
-      else {
-        started = true
-        setSession({ user: null, profile: null, loading: false })
-        setError('')
-      }
+      else setSession({ user: null, profile: null, loading: false })
     }, 2500)
 
     return () => {
@@ -180,7 +237,7 @@ export function useAuthProfile() {
       clearTimeout(timer)
       clearTimeout(bootstrap)
       unsubscribeAuth()
-      cleanup.current?.()
+      unsubscribeProfile()
     }
   }, [attempt])
 
