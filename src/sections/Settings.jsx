@@ -11,6 +11,7 @@ import { normalizeMember, relativeTime } from '../lib/utils'
 import {
   Avatar, Badge, Button, Card, Field, Input, PageHeader, Toggle, useToast,
 } from '../components/UI'
+import CreatorCredit from '../components/CreatorCredit'
 
 const ACCENTS = [
   { id: 'sage', label: 'Sage', color: '#7f9685' },
@@ -285,6 +286,7 @@ export default function Settings() {
             <div className="divider" />
             <div className="row row--between small muted"><span>Household</span><strong>{household?.name}</strong></div>
             <div className="row row--between small muted" style={{ marginTop: 6 }}><span>Members</span><strong>{memberList.length} of 2</strong></div>
+            <CreatorCredit className="creator-credit--app" />
           </Card>
         </div>
       </div>
