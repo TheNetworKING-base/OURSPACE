@@ -257,7 +257,7 @@ export default function Shell({ children }) {
       <aside className="sidebar">
         <div className="brand">
           <span className="brand__mark"><Sparkles size={19} /></span>
-          <span><span className="brand__name">OURSPACE</span><span className="brand__tag">Our shared life</span></span>
+          <span><span className="brand__name">OURSPACE</span><span className="brand__tag">A little space for us</span></span>
         </div>
         <nav className="nav" aria-label="Main navigation">
           {visibleNav.map(({ id, label, icon: Icon }) => (
