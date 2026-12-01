@@ -6,7 +6,7 @@ import {
 import { signOut } from 'firebase/auth'
 import { auth, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
-import { relativeTime, noteDirection } from '../lib/utils'
+import { normalizeMember, relativeTime, noteDirection } from '../lib/utils'
 import { Avatar, Badge, IconButton, useToast } from './UI'
 import NoteAlerts from './NoteAlerts'
 import MissedDigest from './MissedDigest'
@@ -57,6 +57,7 @@ const QUICK_SECTIONS = {
 function NotificationPanel({ onClose }) {
   const { data, me, householdId, hiddenSections, navigate, partner } = useApp()
   const toast = useToast()
+  const members = (data.members || []).map(normalizeMember)
   const notifications = (data.notifications || []).filter((notification) => (
     !NOTIFICATION_SECTIONS[notification.type]
     || !hiddenSections?.includes(NOTIFICATION_SECTIONS[notification.type])
@@ -97,16 +98,22 @@ function NotificationPanel({ onClose }) {
       </div>
       <div style={{ maxHeight: 340, overflowY: 'auto' }}>
         {mine.length === 0 && <p className="muted small center" style={{ padding: 22 }}>You're all caught up.</p>}
-        {mine.map((notification) => (
-          <button type="button" key={notification.id} className={`dropdown__item ${notification.read ? '' : 'unread'}`}
-            onClick={() => openNotification(notification)}>
-            <span className="notification__avatar">
-              <Avatar name={partner?.name || 'Partner'} src={partner?.photoURL} size={34} />
-              {!notification.read && <i aria-hidden="true" />}
-            </span>
-            <span><strong>{notification.title}</strong><small>{notification.body}</small><small>{relativeTime(notification.createdAt)}</small></span>
-          </button>
-        ))}
+        {mine.map((notification) => {
+          const sender = members.find((member) => member.uid === notification.sender)
+            || (notification.sender === me?.uid ? me : null)
+            || partner
+          const senderName = notification.senderName || sender?.name || 'Partner'
+          return (
+            <button type="button" key={notification.id} className={`dropdown__item ${notification.read ? '' : 'unread'}`}
+              onClick={() => openNotification(notification)}>
+              <span className="notification__avatar">
+                <Avatar name={senderName} src={sender?.photoURL} size={34} />
+                {!notification.read && <i aria-hidden="true" />}
+              </span>
+              <span><strong>{notification.title}</strong><small>{notification.body}</small><small>{relativeTime(notification.createdAt)}</small></span>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
