@@ -15,9 +15,9 @@ export function ToastProvider({ children }) {
     timers.current.delete(id)
     setToasts((current) => current.filter((toast) => toast.id !== id))
   }, [])
-  const show = useCallback((message, tone = 'success') => {
+  const show = useCallback((message, tone = 'success', avatar = null) => {
     const id = `${Date.now()}${Math.random()}`
-    setToasts((current) => [...current.slice(-3), { id, message, tone }])
+    setToasts((current) => [...current.slice(-3), { id, message, tone, avatar }])
     timers.current.set(id, setTimeout(() => dismiss(id), 4200))
   }, [dismiss])
   return (
@@ -27,6 +27,7 @@ export function ToastProvider({ children }) {
         {toasts.map((toast) => (
           <div className={`toast toast--${toast.tone}`} key={toast.id} role={toast.tone === 'error' ? 'alert' : 'status'}>
             {toast.tone === 'error' ? <AlertTriangle size={17} /> : toast.tone === 'info' ? <Info size={17} /> : <Check size={17} />}
+            {toast.avatar && <Avatar name={toast.avatar.name} src={toast.avatar.src} size={28} />}
             <span>{toast.message}</span>
             <button type="button" onClick={() => dismiss(toast.id)} aria-label="Dismiss notification"><X size={15} /></button>
           </div>
