@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, RotateCcw } from 'lucide-react'
+import { AlertCircle, LoaderCircle, RotateCcw } from 'lucide-react'
 import { signOut } from 'firebase/auth'
 import { auth, listen, patch, stamp } from './firebase/app'
 import { useAuthProfile, useHouseholdData, usePresence } from './lib/hooks'
@@ -12,13 +12,14 @@ import Notes from './sections/Notes'
 import Budget from './sections/Budget'
 import Tasks from './sections/Tasks'
 import Settings from './sections/Settings'
+import Gallery from './sections/Gallery'
 import {
   BudgetForm, ContributionForm, EventForm, NoteForm, SavingsForm, TaskForm, TransactionForm,
 } from './components/Forms'
 import { Button } from './components/UI'
 import { memberUid, monthKey, normalizeMember } from './lib/utils'
 
-const SECTIONS = ['home', 'calendar', 'notes', 'budget', 'tasks', 'settings']
+const SECTIONS = ['home', 'calendar', 'notes', 'budget', 'tasks', 'gallery', 'settings']
 const currentSection = () => {
   const value = window.location.hash.replace(/^#\/?/, '')
   return SECTIONS.includes(value) ? value : 'home'
@@ -27,8 +28,8 @@ const currentSection = () => {
 export default function App() {
   const { user, profile, loading: authLoading, error: authError, retry } = useAuthProfile()
   const householdId = profile?.householdId
-  const { data, loading: dataLoading, error: dataError } = useHouseholdData(householdId)
   const [section, setSection] = useState(currentSection)
+  const { data, loading: dataLoading, error: dataError } = useHouseholdData(householdId, section)
   const [form, setForm] = useState(null)
   const [meta, setMeta] = useState({})
   const [metaError, setMetaError] = useState('')
@@ -79,7 +80,7 @@ export default function App() {
       .map(normalizeMember)
       .filter((member) => member.uid && member.uid !== user.uid)
     const direct = others.find((member) => member.name) || others[0]
-    if (direct) return { ...direct, name: direct.name || nameFor(direct.uid) }
+    if (direct) return { ...direct, name: direct.name || nameFor(direct.uid) || 'Your partner' }
 
     // Older households can be missing a member record entirely. Fall back to
     // anyone who has clearly acted inside this household so notes still work.
@@ -94,7 +95,7 @@ export default function App() {
     ))
     const uid = candidates[0]
     if (!uid) return null
-    return { uid, id: uid, name: nameFor(uid), inferred: true }
+    return { uid, id: uid, name: nameFor(uid) || 'Your partner', inferred: true }
   }, [user, data.members, data.notes, data.activity, data.presence, meta.createdBy])
 
   // Repair a household that is missing the signed-in member's record, so the
@@ -102,8 +103,9 @@ export default function App() {
   useEffect(() => {
     if (!householdId || !user || !profile || !Array.isArray(data.members)) return
     if (data.members.some((member) => memberUid(member) === user.uid)) return
-    if (repairAttempt.current === user.uid) return
-    repairAttempt.current = user.uid
+    const attemptKey = `${householdId}:${user.uid}`
+    if (repairAttempt.current === attemptKey) return
+    repairAttempt.current = attemptKey
     patch(`households/${householdId}/members/${user.uid}`, {
       uid: user.uid,
       name: profile.name || user.displayName || (user.email || '').split('@')[0] || 'Member',
@@ -142,13 +144,14 @@ export default function App() {
     <AppContext.Provider value={value}>
       <Shell>
         {(authError || dataError || metaError) && (
-          <div className="auth-error" style={{ marginBottom: 16 }}><AlertCircle size={15} style={{ verticalAlign: -3, marginRight: 6 }} />{authError || dataError || metaError}. If this says permission denied, the database rules need to be published in the Firebase console.</div>
+          <div className="auth-error" role="alert" style={{ marginBottom: 16 }}><AlertCircle size={15} style={{ verticalAlign: -3, marginRight: 6 }} />{authError || dataError || metaError}. If this says permission denied, the database rules need to be published in the Firebase console.</div>
         )}
         {section === 'home' && <Home />}
         {section === 'calendar' && <Calendar />}
         {section === 'notes' && <Notes />}
         {section === 'budget' && <Budget />}
         {section === 'tasks' && <Tasks />}
+        {section === 'gallery' && <Gallery />}
         {section === 'settings' && <Settings />}
       </Shell>
       {form?.type === 'event' && <EventForm key={key} open onClose={closeForm} householdId={householdId} me={me} partner={partner} events={data.calendar || []} item={form.item} initial={form.initial} />}
@@ -166,7 +169,7 @@ function LoadingScreen({ label }) {
   return (
     <div className="auth-screen" style={{ placeItems: 'center' }}>
       <div className="center">
-        <span className="brand__mark" style={{ margin: '0 auto 18px' }}><AlertCircle size={19} /></span>
+        <span className="brand__mark" style={{ margin: '0 auto 18px' }}><LoaderCircle size={19} className="loading-spinner" /></span>
         <p className="muted">{label}</p>
         <button type="button" className="card__link" style={{ marginTop: 12 }} onClick={() => window.location.reload()}>Reload page</button>
       </div>
@@ -182,7 +185,7 @@ function ErrorScreen({ message, onRetry }) {
           <span className="brand__mark" style={{ marginBottom: 22 }}><AlertCircle size={19} /></span>
           <h1>Couldn't open your space</h1>
           <p>Firebase did not finish connecting. This is usually a connection issue, a database rule, or a missing authorised domain.</p>
-          <div className="auth-error">{message}</div>
+          <div className="auth-error" role="alert">{message}</div>
           <div className="stack" style={{ gap: 9 }}>
             <Button className="btn--block" icon={RotateCcw} onClick={onRetry}>Try again</Button>
             <Button variant="secondary" className="btn--block" onClick={() => window.location.reload()}>Reload page</Button>
