@@ -24,8 +24,13 @@ const INSPIRATIONS = [
 const ACTIVITY_ICONS = { calendar: CalendarDays, notebook: NotebookPen, wallet: Wallet, check: CheckCircle2, piggy: PiggyBank, sparkles: Sparkles }
 
 export default function Home() {
-  const { data, me, partner, household, navigate, openForm } = useApp()
+  const { data, me, partner, household, hiddenSections = [], navigate, openForm } = useApp()
   const toast = useToast()
+  const hidden = new Set(hiddenSections)
+  const calendarVisible = !hidden.has('calendar')
+  const notesVisible = !hidden.has('notes')
+  const budgetVisible = !hidden.has('budget')
+  const tasksVisible = !hidden.has('tasks')
   const today = dateKey()
   const [answer, setAnswer] = useState('')
   const events = data.calendar || []
@@ -33,7 +38,12 @@ export default function Home() {
   const notes = data.notes || []
   const tx = data.transactions || []
   const goals = data.savings || []
-  const activity = data.activity || []
+  const activity = (data.activity || []).filter((item) => {
+    const sectionForActivity = {
+      calendar: 'calendar', notebook: 'notes', wallet: 'budget', piggy: 'budget', check: 'tasks',
+    }[item.icon]
+    return !sectionForActivity || !hidden.has(sectionForActivity)
+  })
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const firstName = (me?.name || 'there').split(' ')[0]
 
@@ -72,7 +82,10 @@ export default function Home() {
     { label: 'Write note', icon: NotebookPen, type: 'note' },
     { label: 'Add expense', icon: Receipt, type: 'expense' },
     { label: 'Create task', icon: ListTodo, type: 'task' },
-  ]
+  ].filter(({ type }) => {
+    const sectionForAction = { event: 'calendar', note: 'notes', expense: 'budget', task: 'tasks' }[type]
+    return !hidden.has(sectionForAction)
+  })
 
   return (
     <>
@@ -88,19 +101,21 @@ export default function Home() {
         </div>
         <Card title="Today with us" subtitle={formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })} icon={Sparkles}>
           <div className="stat-grid">
-            <div className="stat"><span className="stat__label">Today's tasks</span><span className="stat__value">{todayTasks.length}</span><span className="stat__foot">Waiting on you two</span></div>
-            <div className="stat"><span className="stat__label">Overdue</span><span className={`stat__value ${outstanding.length ? 'text-danger' : ''}`}>{outstanding.length}</span><span className="stat__foot">Need attention</span></div>
-            <div className="stat"><span className="stat__label">Unread notes</span><span className="stat__value">{unreadNotes.length}</span><span className="stat__foot">From {partner?.name?.split(' ')[0] || 'partner'}</span></div>
-            <div className="stat"><span className="stat__label">Events ahead</span><span className="stat__value">{events.filter((e) => e.startDate >= today).length}</span><span className="stat__foot">On the calendar</span></div>
+            {tasksVisible && <>
+              <div className="stat"><span className="stat__label">Today's tasks</span><span className="stat__value">{todayTasks.length}</span><span className="stat__foot">Waiting on you two</span></div>
+              <div className="stat"><span className="stat__label">Overdue</span><span className={`stat__value ${outstanding.length ? 'text-danger' : ''}`}>{outstanding.length}</span><span className="stat__foot">Need attention</span></div>
+            </>}
+            {notesVisible && <div className="stat"><span className="stat__label">Unread notes</span><span className="stat__value">{unreadNotes.length}</span><span className="stat__foot">From {partner?.name?.split(' ')[0] || 'partner'}</span></div>}
+            {calendarVisible && <div className="stat"><span className="stat__label">Events ahead</span><span className="stat__value">{events.filter((e) => e.startDate >= today).length}</span><span className="stat__foot">On the calendar</span></div>}
           </div>
           <div className="divider" />
           <div className="row"><Avatar name={me?.name} src={me?.photoURL} size={30} online /><Avatar name={partner?.name} src={partner?.photoURL} size={30} online={partnerOnline} style={{ marginLeft: -8 }} /><span className="tiny muted">{household?.name || 'Our household'} · {data.members?.length || 1} members</span></div>
         </Card>
       </div>
 
-      <div className="grid grid--dashboard">
+      <div className={`grid grid--dashboard ${!calendarVisible && !tasksVisible && !notesVisible ? 'home-dashboard--single' : ''}`}>
         <div className="stack">
-          <Card title="Coming up" subtitle="Your next shared plans" icon={CalendarDays} action={<button type="button" className="card__link" onClick={() => navigate('calendar')}>Calendar <ChevronRight size={13} /></button>}>
+          {calendarVisible && <Card title="Coming up" subtitle="Your next shared plans" icon={CalendarDays} action={<button type="button" className="card__link" onClick={() => navigate('calendar')}>Calendar <ChevronRight size={13} /></button>}>
             {upcoming.length === 0 ? <EmptyState icon={CalendarDays} title="Nothing scheduled" message="Enjoy the open space." /> : (
               <div className="mini-list">
                 {upcoming.map((event) => (
@@ -112,9 +127,9 @@ export default function Home() {
                 ))}
               </div>
             )}
-          </Card>
+          </Card>}
 
-          <Card title="Today's tasks" subtitle="A little progress goes a long way" icon={ListTodo} action={<button type="button" className="card__link" onClick={() => navigate('tasks')}>All tasks <ChevronRight size={13} /></button>}>
+          {tasksVisible && <Card title="Today's tasks" subtitle="A little progress goes a long way" icon={ListTodo} action={<button type="button" className="card__link" onClick={() => navigate('tasks')}>All tasks <ChevronRight size={13} /></button>}>
             {todayTasks.length === 0 ? <EmptyState icon={CheckCircle2} title="You're all caught up" message="No tasks needing attention today." /> : (
               <div className="stack" style={{ gap: 8 }}>
                 {todayTasks.slice(0, 4).map((task) => (
@@ -125,9 +140,9 @@ export default function Home() {
                 ))}
               </div>
             )}
-          </Card>
+          </Card>}
 
-          <Card title="Recent notes" subtitle="Words from around the house" icon={NotebookPen} action={<button type="button" className="card__link" onClick={() => navigate('notes')}>Notes <ChevronRight size={13} /></button>}>
+          {notesVisible && <Card title="Recent notes" subtitle="Words from around the house" icon={NotebookPen} action={<button type="button" className="card__link" onClick={() => navigate('notes')}>Notes <ChevronRight size={13} /></button>}>
             {recentNotes.length === 0 ? <EmptyState icon={NotebookPen} title="No notes yet" message="Leave the first one." /> : (
               <div className="stack" style={{ gap: 9 }}>
                 {recentNotes.map((note) => (
@@ -139,11 +154,11 @@ export default function Home() {
                 ))}
               </div>
             )}
-          </Card>
+          </Card>}
         </div>
 
         <div className="stack">
-          <Card title="Money this month" subtitle={formatDate(`${month}-01`, { month: 'long', year: 'numeric' })} icon={Wallet} action={<button type="button" className="card__link" onClick={() => navigate('budget')}>Budget <ChevronRight size={13} /></button>}>
+          {budgetVisible && <Card title="Money this month" subtitle={formatDate(`${month}-01`, { month: 'long', year: 'numeric' })} icon={Wallet} action={<button type="button" className="card__link" onClick={() => navigate('budget')}>Budget <ChevronRight size={13} /></button>}>
             <div className="stat-grid" style={{ marginBottom: 14 }}>
               <div className="stat"><span className="stat__label">Income</span><span className="stat__value text-good" style={{ fontSize: 21 }}>{money(income)}</span></div>
               <div className="stat"><span className="stat__label">Spent</span><span className="stat__value" style={{ fontSize: 21 }}>{money(expenses)}</span></div>
@@ -154,9 +169,9 @@ export default function Home() {
               <div className="row row--between small" key={item.id} style={{ padding: '4px 0' }}><span className="muted truncate">{item.title}</span><strong>{money(item.amount)}</strong></div>
             ))}
             <Button size="sm" variant="secondary" icon={Plus} style={{ marginTop: 12 }} onClick={() => openForm('expense')}>Add expense</Button>
-          </Card>
+          </Card>}
 
-          <Card title="Savings goals" subtitle="Building something together" icon={PiggyBank} action={<button type="button" className="card__link" onClick={() => navigate('budget')}>View <ChevronRight size={13} /></button>}>
+          {budgetVisible && <Card title="Savings goals" subtitle="Building something together" icon={PiggyBank} action={<button type="button" className="card__link" onClick={() => navigate('budget')}>View <ChevronRight size={13} /></button>}>
             {goals.length === 0 ? <EmptyState icon={PiggyBank} title="No goals yet" message="Start saving for something you both want." /> : (
               <div className="stack" style={{ gap: 13 }}>
                 {goals.slice(0, 2).map((goal) => {
@@ -166,7 +181,7 @@ export default function Home() {
                 })}
               </div>
             )}
-          </Card>
+          </Card>}
 
           <Card title="Daily question" subtitle="A gentle check-in for the two of you" icon={Heart}>
             <p style={{ fontSize: 14, lineHeight: 1.55, fontFamily: 'var(--display)' }}>“{question}”</p>
@@ -200,7 +215,7 @@ export default function Home() {
           </Card>
 
           <div className="inspiration"><Sparkles size={14} style={{ verticalAlign: -3, marginRight: 6 }} />{inspiration}</div>
-          {nextImportant && <Card title="Counting down" icon={CalendarDays}><div className="countdown-strip"><strong>{Math.max(0, daysUntil(nextImportant.startDate))}</strong><span><strong style={{ fontFamily: 'var(--font)', fontSize: 13 }}>{nextImportant.title}</strong><small>days to go · {formatDate(nextImportant.startDate)}</small></span></div></Card>}
+          {calendarVisible && nextImportant && <Card title="Counting down" icon={CalendarDays}><div className="countdown-strip"><strong>{Math.max(0, daysUntil(nextImportant.startDate))}</strong><span><strong style={{ fontFamily: 'var(--font)', fontSize: 13 }}>{nextImportant.title}</strong><small>days to go · {formatDate(nextImportant.startDate)}</small></span></div></Card>}
         </div>
       </div>
     </>
