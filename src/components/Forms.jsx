@@ -119,9 +119,9 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
           })
         }
         const eventIds = await Promise.all(occurrences.map((entry) => create(`households/${householdId}/calendar`, entry)))
-        const recipient = v.assignee === 'both' ? partner?.uid : v.assignee === me?.uid ? partner?.uid : me?.uid
         const notification = notify({
-          householdId, recipient, type: 'calendar', entityId: seriesId || eventIds[0],
+          householdId, recipient: partner?.uid, sender: me?.uid, senderName: me?.name,
+          type: 'calendar', entityId: seriesId || eventIds[0],
           title: 'Calendar update', body: `${me?.name || 'Your partner'} added “${payload.title}”`,
         })
         runSideEffects([
@@ -264,7 +264,7 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
         const sideEffects = [logActivity(householdId, me?.uid, 'wrote a note', payload.title, 'notebook')]
         if (isPartnerNote && recipient) {
           sideEffects.push(notify({
-            householdId, recipient, type: 'note', entityId: noteId,
+            householdId, recipient, sender: me?.uid, senderName: me?.name, type: 'note', entityId: noteId,
             title: 'A note for you', body: `${me?.name || 'Your partner'} sent you “${payload.title}”`,
           }))
         }
@@ -364,7 +364,8 @@ export function TransactionForm({ open, onClose, householdId, me, partner, item,
       } else {
         const transactionId = await create(`households/${householdId}/transactions`, { ...payload, createdAt: stamp() })
         notification = notify({
-          householdId, recipient: partner?.uid, type: v.kind, entityId: transactionId,
+          householdId, recipient: partner?.uid, sender: me?.uid, senderName: me?.name,
+          type: v.kind, entityId: transactionId,
           title: v.kind === 'income' ? 'Income recorded' : 'New expense',
           body: `${me?.name || 'Your partner'} added ${payload.title} (R${payload.amount})`,
         })
@@ -459,9 +460,9 @@ export function TaskForm({ open, onClose, householdId, me, partner, item, initia
         await patch(`households/${householdId}/tasks/${item.id}`, rest)
       } else {
         const taskId = await create(`households/${householdId}/tasks`, { ...payload, createdAt: stamp(), completedAt: null })
-        const recipient = v.assignee === 'both' ? partner?.uid : v.assignee === me?.uid ? partner?.uid : me?.uid
         notification = notify({
-          householdId, recipient, type: 'task', entityId: taskId, title: 'New task',
+          householdId, recipient: partner?.uid, sender: me?.uid, senderName: me?.name,
+          type: 'task', entityId: taskId, title: 'New task',
           body: `${me?.name || 'Your partner'} assigned “${payload.title}”${v.assignee === 'both' ? ' to both of you' : ' to you'}`,
         })
       }
@@ -594,7 +595,8 @@ export function ContributionForm({ open, onClose, householdId, me, partner, goal
       runSideEffects([
         logActivity(householdId, me?.uid, 'added to savings', `${goal?.title || 'a goal'} · R${Number(amount)}`, 'piggy'),
         notify({
-        householdId, recipient: partner?.uid, type: 'contribution', entityId: contributionId,
+          householdId, recipient: partner?.uid, sender: me?.uid, senderName: me?.name,
+          type: 'contribution', entityId: contributionId,
         title: 'Savings contribution', body: `${me?.name || 'Your partner'} added R${Number(amount)} to ${goal?.title || 'a goal'}`,
         }),
       ], toast, 'Contribution saved, but some shared updates may not have synced.')
