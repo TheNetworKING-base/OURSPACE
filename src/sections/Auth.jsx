@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, CalendarDays, Check, HeartHandshake, Home, LogOut, Mail, ShieldCheck, Sparkles, Wallet,
+  ArrowLeft, ArrowRight, CalendarDays, HeartHandshake, Home, LogOut, Mail, ShieldCheck, Wallet,
 } from 'lucide-react'
 import { getApps, initializeApp } from 'firebase/app'
 import {
@@ -73,6 +73,13 @@ const publicAuthRoute = () => {
   return route === 'login' || route === 'signup' ? route : ''
 }
 
+const isStandalonePwa = () => {
+  if (typeof window === 'undefined') return false
+  const displayModes = ['standalone', 'minimal-ui', 'fullscreen', 'window-controls-overlay']
+  return window.navigator.standalone === true
+    || displayModes.some((mode) => window.matchMedia?.(`(display-mode: ${mode})`).matches)
+}
+
 const usernameToEmail = (username) => {
   const slug = username.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'member'
   return `${slug}@ourspace.app`
@@ -80,8 +87,9 @@ const usernameToEmail = (username) => {
 
 export function AuthScreen() {
   const [join] = useState(readJoin)
+  const [standalone] = useState(isStandalonePwa)
   const [mode, setMode] = useState(() => (join ? 'partner' : publicAuthRoute() === 'signup' ? 'register' : 'login'))
-  const [showAuth, setShowAuth] = useState(() => Boolean(join) || Boolean(publicAuthRoute()))
+  const [showAuth, setShowAuth] = useState(() => Boolean(join) || Boolean(publicAuthRoute()) || standalone)
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -96,7 +104,7 @@ export function AuthScreen() {
     if (!join) window.location.hash = nextMode === 'register' ? '/signup' : '/login'
   }
   const backToLanding = () => {
-    if (join) return
+    if (join || standalone) return
     setMode('login')
     setShowAuth(false)
     setError('')
@@ -112,19 +120,12 @@ export function AuthScreen() {
         setMode(route === 'signup' ? 'register' : 'login')
         setShowAuth(true)
       } else {
-        setShowAuth(false)
+        setShowAuth(isStandalonePwa())
       }
     }
     window.addEventListener('hashchange', syncPublicRoute)
     return () => window.removeEventListener('hashchange', syncPublicRoute)
   }, [join])
-  const startSignup = () => {
-    openAuth('register')
-    if (window.innerWidth <= 900) {
-      window.requestAnimationFrame(() => document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth' }))
-    }
-  }
-
   const submit = async (event) => {
     event.preventDefault()
     setError('')
@@ -205,62 +206,19 @@ export function AuthScreen() {
     } finally { setBusy(false) }
   }
 
-  if (!showAuth && !join) {
+  if (!showAuth && !join && !standalone) {
     return <Landing onLogin={() => openAuth('login')} onStart={() => openAuth('register')} />
   }
 
   return (
-    <div className="auth-screen">
-      <aside className="auth-art">
-        <div className="auth-art__top">
-          <Brand />
-          <span className="auth-art__badge"><i /> MADE FOR TWO</span>
-        </div>
-
-        <div className="auth-art__body">
-          <div className="auth-art__copy">
-            <span className="auth-art__eyebrow"><Sparkles size={13} /> A softer way to do life together</span>
-            <h2>Make room for <em>what matters.</em></h2>
-            <p>Bring plans, little reminders and the everyday details into one calm place you both call home.</p>
-            <button type="button" className="auth-art__cta" onClick={startSignup}>
-              Create your shared space <ArrowRight size={17} />
-            </button>
-            <span className="auth-art__promise"><ShieldCheck size={14} /> Private by design. Just the two of you.</span>
-          </div>
-
-          <div className="auth-preview" role="group" aria-label="A preview of the OURSPACE shared home">
-            <div className="auth-preview__top">
-              <div>
-                <span className="auth-preview__kicker">YOUR SHARED SPACE</span>
-                <strong>A week that feels lighter</strong>
-              </div>
-              <div className="auth-preview__avatars" aria-label="Two household members"><i>D</i><i>J</i></div>
-            </div>
-            <div className="auth-preview__event">
-               <span className="auth-preview__date"><small>FRI</small><strong>16</strong></span>
-              <span className="auth-preview__event-copy"><small>6:30 PM · PLANS</small><strong>Dinner at home</strong></span>
-              <span className="auth-preview__together">TOGETHER</span>
-            </div>
-            <div className="auth-preview__bottom">
-              <div className="auth-preview__tasks">
-                <span className="auth-preview__section">A FEW LITTLE THINGS</span>
-                <div><i className="is-done"><Check size={10} /></i><span>Water the plants</span></div>
-                <div><i /><span>Pick up groceries</span></div>
-              </div>
-              <div className="auth-preview__note"><span>JUST A NOTE</span><strong>Saved you the last slice ♡</strong></div>
-            </div>
-          </div>
-        </div>
-
-        <div className="auth-art__features">
-          {features.map(({ icon: Icon, label }) => (
-            <div className="auth-art__feature" key={label}><span><Icon size={15} /></span>{label}</div>
-          ))}
-        </div>
-      </aside>
+    <div className={`auth-screen auth-screen--form ${standalone ? 'auth-screen--standalone' : ''}`}>
       <main className="auth-panel" id="auth-panel">
         <div className="auth-card">
-          {!join && <button type="button" className="auth-back" onClick={backToLanding}><ArrowLeft size={15} /> Back to OURSPACE</button>}
+          <div className="auth-form-brand">
+            <span className="brand__mark"><Home size={18} /></span>
+            <span><strong>OURSPACE</strong><small>A little space for us</small></span>
+          </div>
+          {!join && !standalone && <button type="button" className="auth-back" onClick={backToLanding}><ArrowLeft size={15} /> Back to OURSPACE</button>}
           <span className="auth-card__eyebrow">{mode === 'login' ? 'YOUR HOME, RIGHT WHERE YOU LEFT IT' : 'A GOOD THING STARTS HERE'}</span>
           <h1>{mode === 'partner' ? 'Add your profile' : mode === 'register' ? 'Create your space' : mode === 'forgot' ? 'Reset password' : 'Welcome back'}</h1>
           <p>{mode === 'partner' ? `Joining ${join?.name || 'your partner’s space'} — just a username and password.` : mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in. Username-only profiles cannot receive reset emails.' : 'Sign in to see what the two of you have planned.'}</p>
