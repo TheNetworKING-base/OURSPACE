@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CheckCircle2, Clock3, ListTodo, X } from 'lucide-react'
 import { useApp } from '../lib/context'
 import { dateKey, formatDate, timeLabel } from '../lib/utils'
+import { Avatar } from './UI'
 
 const TASK_REMINDER_COOLDOWN = 6 * 60 * 60 * 1000
 const TASK_REMINDER_CHECK = 30 * 60 * 1000
@@ -32,13 +33,15 @@ function dueTasksForToday(tasks, today) {
 }
 
 export default function MissedDigest() {
-  const { data, me, navigate } = useApp()
+  const { data, me, partner, hiddenSections = [], navigate } = useApp()
   const [digest, setDigest] = useState(null)
   const eventsRef = useRef(data.calendar || [])
   const tasksRef = useRef(data.tasks || [])
   eventsRef.current = data.calendar || []
   tasksRef.current = data.tasks || []
   const notificationsEnabled = me?.preferences?.notifications !== false
+  const calendarVisible = !hiddenSections.includes('calendar')
+  const tasksVisible = !hiddenSections.includes('tasks')
 
   useEffect(() => {
     if (!me?.uid) return undefined
@@ -49,13 +52,13 @@ export default function MissedDigest() {
     const evaluate = (checkMissedEvents, recordActivity = true) => {
       const now = Date.now()
       const today = dateKey(new Date(now))
-      const missedEvents = checkMissedEvents && lastActive
+      const missedEvents = calendarVisible && checkMissedEvents && lastActive
         ? eventsRef.current.filter((event) => {
           const endAt = eventEndTime(event)
           return endAt > lastActive && endAt <= now
         })
         : []
-      const dueTasks = dueTasksForToday(tasksRef.current, today)
+      const dueTasks = tasksVisible ? dueTasksForToday(tasksRef.current, today) : []
       const lastReminder = readTime(reminderKey)
       const shouldRemindTasks = notificationsEnabled
         && dueTasks.length > 0
@@ -65,7 +68,11 @@ export default function MissedDigest() {
         setDigest({ events: missedEvents, taskIds: dueTasks.map((task) => task.id) })
         if (shouldRemindTasks) writeTime(reminderKey, now)
       } else {
-        setDigest((current) => current ? { ...current, taskIds: dueTasks.map((task) => task.id) } : current)
+        setDigest((current) => current ? {
+          ...current,
+          events: calendarVisible ? current.events : [],
+          taskIds: dueTasks.map((task) => task.id),
+        } : current)
       }
 
       if (recordActivity) {
@@ -96,14 +103,14 @@ export default function MissedDigest() {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('pagehide', onPageHide)
     }
-  }, [me?.uid, notificationsEnabled])
+  }, [calendarVisible, hiddenSections, me?.uid, notificationsEnabled, tasksVisible])
 
   if (!digest) return null
 
-  const events = digest.events.filter((event) => (data.calendar || []).some((current) => current.id === event.id))
-  const tasks = digest.taskIds
+  const events = calendarVisible ? digest.events.filter((event) => (data.calendar || []).some((current) => current.id === event.id)) : []
+  const tasks = tasksVisible ? digest.taskIds
     .map((id) => (data.tasks || []).find((task) => task.id === id))
-    .filter((task) => task && !task.completed)
+    .filter((task) => task && !task.completed) : []
 
   if (!events.length && !tasks.length) return null
 
@@ -115,7 +122,9 @@ export default function MissedDigest() {
   return (
     <aside className="missed-digest" role="region" aria-label="Missed events and due tasks" aria-live="polite">
       <header className="missed-digest__header">
-        <span className="missed-digest__icon"><Clock3 size={18} /></span>
+        <span className="missed-digest__icon">
+          <Avatar name={partner?.name || me?.name || 'OURSPACE'} src={partner?.photoURL || me?.photoURL} size={38} />
+        </span>
         <span className="missed-digest__heading">
           <strong>{title}</strong>
           <small>{events.length + tasks.length} {events.length + tasks.length === 1 ? 'thing' : 'things'} to catch up on</small>
