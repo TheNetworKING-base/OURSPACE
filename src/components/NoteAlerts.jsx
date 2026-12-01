@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Heart, X } from 'lucide-react'
-import { patch, stamp } from '../firebase/app'
+import { notificationId, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
 import { noteDirection, relativeTime } from '../lib/utils'
 
@@ -36,26 +36,24 @@ function NoteAlert({ note, partnerName, onOpen, onDismiss }) {
   return (
     <div
       className={`note-alert ${paused ? 'is-paused' : ''}`}
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen() } }}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
-      <span className="note-alert__icon"><Heart size={17} /></span>
-      <span className="note-alert__text">
-        <span className="note-alert__eyebrow">New note from {partnerName}</span>
-        <strong>{note.title || 'A note for you'}</strong>
-        {note.body && <span className="note-alert__body">{note.body}</span>}
-        <span className="note-alert__time">{relativeTime(note.createdAt)}</span>
-      </span>
-      <span className="note-alert__open" aria-hidden="true"><ArrowRight size={15} /></span>
+      <button type="button" className="note-alert__content" onClick={onOpen}>
+        <span className="note-alert__icon"><Heart size={17} /></span>
+        <span className="note-alert__text">
+          <span className="note-alert__eyebrow">New note from {partnerName}</span>
+          <strong>{note.title || 'A note for you'}</strong>
+          {note.body && <span className="note-alert__body">{note.body}</span>}
+          <span className="note-alert__time">{relativeTime(note.createdAt)}</span>
+        </span>
+        <span className="note-alert__open" aria-hidden="true"><ArrowRight size={15} /></span>
+      </button>
       <button
         type="button"
         className="note-alert__close"
         aria-label="Dismiss note alert"
-        onClick={(event) => { event.stopPropagation(); onDismiss() }}
+        onClick={onDismiss}
       >
         <X size={14} />
       </button>
@@ -101,16 +99,18 @@ export default function NoteAlerts() {
 
   const dismiss = (id) => setQueue((current) => current.filter((note) => note.id !== id))
 
-  const openInbox = () => {
+  const openInbox = (dismissedId = null) => {
     try { window.sessionStorage.setItem('ourspace:notes-tab', 'from') } catch { /* storage unavailable */ }
     window.dispatchEvent(new CustomEvent('ourspace:notes-tab-changed', { detail: { tab: 'from' } }))
     navigate('notes')
-    setQueue([])
+    if (dismissedId) dismiss(dismissedId)
+    else setQueue([])
   }
 
   const open = (note) => {
     patch(`households/${householdId}/notes/${note.id}`, { read: true, readAt: stamp() }).catch(() => {})
-    openInbox()
+    patch(`households/${householdId}/notifications/${notificationId('note', note.id, me?.uid)}`, { read: true }).catch(() => {})
+    openInbox(note.id)
   }
 
   const partnerName = partner?.name || 'your partner'
