@@ -46,21 +46,30 @@ export default function Tasks() {
       })
       if (completed) {
         celebrate()
-        await logActivity(householdId, me?.uid, 'completed a task', task.title, 'check')
+        const sideEffects = [logActivity(householdId, me?.uid, 'completed a task', task.title, 'check')]
         if (task.assignee === 'both' || (task.assignee && task.assignee !== me?.uid)) {
-          await notify({
-            householdId, recipient: partner?.uid, type: 'taskDone', entityId: task.id,
+          sideEffects.push(notify({
+            householdId, recipient: partner?.uid, type: 'taskDone', entityId: `${task.id}-${Date.now()}`,
             title: 'Task completed', body: `${me?.name || 'Your partner'} finished “${task.title}”`,
-          })
+          }))
         }
+        Promise.allSettled(sideEffects).then((results) => {
+          if (results.some((result) => result.status === 'rejected')) toast('Task updated, but some shared updates may not have synced.', 'info')
+        })
       }
     } catch (err) { toast(err.message, 'error') }
   }
 
   const remove = async () => {
-    try { await destroy(`households/${householdId}/tasks/${confirm.id}`); toast('Task deleted') }
-    catch (err) { toast(err.message, 'error') }
-    setConfirm(null)
+    try {
+      await destroy(`households/${householdId}/tasks/${confirm.id}`)
+      toast('Task deleted')
+      setConfirm(null)
+      return true
+    } catch (err) {
+      toast(err.message, 'error')
+      return false
+    }
   }
 
   const counts = {
