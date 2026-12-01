@@ -262,6 +262,7 @@ a { color: var(--sage-deep); }
 .grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grid--hero { grid-template-columns: 1.55fr 1fr; }
 .grid--dashboard { grid-template-columns: minmax(0, 1.4fr) minmax(300px, .9fr); }
+.home-dashboard--single { grid-template-columns: minmax(0, 1fr); }
 
 /* Dashboard bits */
 .hero-card {
@@ -340,6 +341,8 @@ a { color: var(--sage-deep); }
 .dropdown__item:hover { background: var(--surface-alt); }
 .dropdown__item.unread { font-weight: 700; }
 .dropdown__item small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.notification__avatar { position: relative; flex: none; }
+.notification__avatar i { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid var(--surface); border-radius: 50%; background: var(--rose); }
 
 /* Animated note pop-ups */
 .note-alerts {
@@ -359,6 +362,8 @@ a { color: var(--sage-deep); }
 .note-alert:nth-child(3) { animation-delay: .12s; }
 .note-alert__content { display: flex; align-items: flex-start; gap: 11px; width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; color: inherit; text-align: left; }
 .note-alert__content:focus-visible { border-radius: 9px; }
+.note-alert__avatar { position: relative; width: 38px; height: 38px; flex: none; }
+.note-alert__avatar-badge { position: absolute; right: -4px; bottom: -3px; width: 18px; height: 18px; display: grid; place-items: center; border: 2px solid var(--surface); border-radius: 50%; background: var(--rose); color: #fff; }
 .note-alert__icon {
   width: 36px; height: 36px; flex: none; display: grid; place-items: center;
   border-radius: 12px; background: linear-gradient(140deg, var(--sage-soft), var(--blue-soft));
@@ -574,6 +579,9 @@ a { color: var(--sage-deep); }
 .settings-row__info { flex: 1; min-width: 0; }
 .settings-row__info strong { font-size: 13.5px; display: block; }
 .settings-row__info small { color: var(--muted); font-size: 11.5px; display: block; margin-top: 3px; }
+.settings-section-toggle { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 10px; }
+.settings-section-toggle > svg { color: var(--sage-deep); justify-self: center; }
+.settings-section-toggle .toggle-row { min-width: 0; }
 .profile-photo { width: 76px; height: 76px; border-radius: 22px; object-fit: cover; }
 .invite-code { font-family: var(--display); font-size: 26px; letter-spacing: .18em; padding: 13px 18px; border-radius: 12px; background: var(--surface-alt); text-align: center; user-select: all; }
 
