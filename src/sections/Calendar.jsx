@@ -22,10 +22,16 @@ function EventDetails({ event, onClose }) {
   const creator = event.createdBy === me?.uid ? me : partner
   const assignee = event.assignee === 'both' ? 'Both of us' : event.assignee === me?.uid ? me?.name : partner?.name
   const remove = async () => {
-    await destroy(`households/${householdId}/calendar/${event.id}`)
-    toast('Event deleted')
-    setConfirm(false)
-    onClose()
+    try {
+      await destroy(`households/${householdId}/calendar/${event.id}`)
+      toast('Event deleted')
+      setConfirm(false)
+      onClose()
+      return true
+    } catch (err) {
+      toast(err?.message || 'Could not delete the event', 'error')
+      return false
+    }
   }
   return (
     <>
@@ -65,8 +71,13 @@ export default function Calendar() {
     const map = {}
     events.forEach((event) => {
       if (!event.startDate) return
-      if (!map[event.startDate]) map[event.startDate] = []
-      map[event.startDate].push(event)
+      const start = parseDate(event.startDate)
+      const end = event.endDate && event.endDate >= event.startDate ? parseDate(event.endDate) : start
+      for (let day = new Date(start), count = 0; day <= end && count < 366; day = addDays(day, 1), count += 1) {
+        const key = dateKey(day)
+        if (!map[key]) map[key] = []
+        map[key].push(event)
+      }
     })
     return map
   }, [events])
@@ -87,8 +98,8 @@ export default function Calendar() {
     return next
   })
 
-  const upcoming = events.filter((event) => event.startDate >= today).slice(0, 5)
-  const important = events.filter((event) => event.important || ['birthday', 'anniversary'].includes(event.category)).filter((event) => event.startDate >= today).slice(0, 4)
+  const upcoming = events.filter((event) => (event.endDate || event.startDate) >= today).slice(0, 5)
+  const important = events.filter((event) => event.important || ['birthday', 'anniversary'].includes(event.category)).filter((event) => (event.endDate || event.startDate) >= today).slice(0, 4)
   const title = view === 'day' ? formatDate(dateKey(cursor), { weekday: 'long', day: 'numeric', month: 'long' }) : view === 'week' ? `Week of ${formatDate(dateKey(gridStart))}` : monthLabel
 
   return (
@@ -110,20 +121,20 @@ export default function Calendar() {
                   const key = dateKey(day)
                   const dayEvents = byDate[key] || []
                   return (
-                    <button type="button" key={key} className={`calendar-day ${day.getMonth() !== cursor.getMonth() ? 'is-muted' : ''} ${key === today ? 'is-today' : ''}`}
-                      onClick={() => { openForm('event', { initial: { startDate: key } }) }} title={`Add an event on ${key}`}>
-                      <span className="calendar-day__num">{day.getDate()}</span>
-                      <span className="calendar-day__events">
+                    <div key={key} className={`calendar-day ${day.getMonth() !== cursor.getMonth() ? 'is-muted' : ''} ${key === today ? 'is-today' : ''}`}>
+                      <button type="button" className="calendar-day__num" onClick={() => openForm('event', { initial: { startDate: key } })} title={`Add an event on ${key}`} aria-label={`Add an event on ${formatDate(key, { weekday: 'long', day: 'numeric', month: 'long' })}`}>
+                        {day.getDate()}
+                      </button>
+                      <div className="calendar-day__events">
                         {dayEvents.slice(0, 3).map((event) => (
-                          <span className="event-pill" key={event.id} onClick={(e) => { e.stopPropagation(); setDetails(event) }} role="button" tabIndex={0}
-                            onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setDetails(event) } }}
+                          <button type="button" className="event-pill" key={event.id} onClick={() => setDetails(event)} title={event.title}
                             style={{ background: `${categoryMeta(event.category, EVENT_CATEGORIES).color}22` }}>
                             <i style={{ background: categoryMeta(event.category, EVENT_CATEGORIES).color }} />{event.title}
-                          </span>
+                          </button>
                         ))}
                         {dayEvents.length > 3 && <span className="tiny muted">+{dayEvents.length - 3} more</span>}
-                      </span>
-                    </button>
+                      </div>
+                    </div>
                   )
                 })}
               </div>
@@ -166,7 +177,7 @@ export default function Calendar() {
             {upcoming.length === 0 ? <EmptyState icon={CalendarClock} title="No upcoming events" message="Your calendar is clear for now." /> : (
               <div className="mini-list">
                 {upcoming.map((event) => {
-                  const days = daysUntil(event.startDate)
+                  const days = Math.max(0, daysUntil(event.startDate))
                   return (
                     <button type="button" key={event.id} className="mini-item" style={{ width: '100%' }} onClick={() => setDetails(event)}>
                       <span className="mini-item__dot" style={{ background: categoryMeta(event.category, EVENT_CATEGORIES).color }} />
