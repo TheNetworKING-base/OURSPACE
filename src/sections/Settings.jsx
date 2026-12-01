@@ -245,7 +245,7 @@ export default function Settings() {
 
           <Card title="Visible sections" subtitle="Choose what appears around OURSPACE" icon={Eye}>
             <p className="small muted" style={{ lineHeight: 1.55, marginBottom: 8 }}>
-              Hidden sections disappear from navigation, Home shortcuts, and their related reminders. Your saved household data stays untouched and returns when you show a section again.
+              Hidden sections disappear from navigation, Home, and related notifications and reminders. Your saved household data stays untouched and returns when you show a section again.
             </p>
             {HIDEABLE_SECTIONS.map(({ id, label, icon: Icon }) => (
               <div className="settings-section-toggle" key={id}>
