@@ -196,7 +196,7 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
             <option value="monthly">Monthly</option>
           </Select>
         </Field>
-        <Field label="Reminder" hint="Shown in OURSPACE while the app is open.">
+          <Field label="Reminder" hint="Shown in OURSPACE while the app is open.">
           <Select value={v.reminder} onChange={(e) => set('reminder', e.target.value)}>
             <option value="none">No reminder</option>
             <option value="30m">30 minutes before</option>
