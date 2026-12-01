@@ -10,7 +10,7 @@ import {
   shiftMonth, sum,
 } from '../lib/utils'
 import {
-  Button, Card, ConfirmDialog, EmptyState, Field, IconButton, Input, Modal,
+  Button, Card, ConfirmDialog, EmptyState, Field, IconButton, Input,
   PageHeader, ProgressBar, Select, Tabs, useToast,
 } from '../components/UI'
 
@@ -21,9 +21,15 @@ function TransactionList({ transactions, me, partner, onEdit }) {
   const [confirm, setConfirm] = useState(null)
   const toast = useToast()
   const remove = async () => {
-    try { await destroy(`households/${householdId}/transactions/${confirm.id}`); toast('Transaction deleted') }
-    catch (err) { toast(err.message, 'error') }
-    setConfirm(null)
+    try {
+      await destroy(`households/${householdId}/transactions/${confirm.id}`)
+      toast('Transaction deleted')
+      setConfirm(null)
+      return true
+    } catch (err) {
+      toast(err.message, 'error')
+      return false
+    }
   }
   if (!transactions.length) return <EmptyState icon={Wallet} title="No transactions yet" message="Add an income or expense to see it here." />
   return (
@@ -61,9 +67,15 @@ function SavingsTab() {
   const goals = data.savings || []
   const [confirm, setConfirm] = useState(null)
   const removeGoal = async () => {
-    try { await destroy(`households/${householdId}/savings/${confirm.id}`); toast('Goal deleted') }
-    catch (err) { toast(err.message, 'error') }
-    setConfirm(null)
+    try {
+      await destroy(`households/${householdId}/savings/${confirm.id}`)
+      toast('Goal deleted')
+      setConfirm(null)
+      return true
+    } catch (err) {
+      toast(err.message, 'error')
+      return false
+    }
   }
   return (
     <div className="stack">
@@ -116,7 +128,6 @@ export default function Budget() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [categoryBudget, setCategoryBudget] = useState({ category: 'groceries', amount: '' })
-  const [budgetOpen, setBudgetOpen] = useState(false)
 
   const transactions = useMemo(() => data.transactions || [], [data.transactions])
   const monthTransactions = useMemo(() => transactions.filter((tx) => (tx.date || '').startsWith(month)), [transactions, month])
@@ -141,6 +152,7 @@ export default function Budget() {
     const matchesFilter = filter === 'all' || (filter === 'income' ? tx.kind === 'income' : tx.kind === 'expense')
     return matchesFilter && `${tx.title} ${tx.description || ''}`.toLowerCase().includes(search.toLowerCase())
   }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.createdAt || 0) - (a.createdAt || 0))
+  const openBudgetEditor = () => openForm('budget', { item: { month, limit: budget?.limit ?? '' } })
 
   const saveCategoryBudget = async (event) => {
     event.preventDefault()
@@ -156,7 +168,7 @@ export default function Budget() {
     <>
       <PageHeader title="Budget" subtitle="Know where the money goes, together." actions={
         <>
-          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Select month" style={{ width: 160 }} />
+          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value || monthKey())} aria-label="Select month" style={{ width: 160 }} />
           <Button variant="secondary" icon={Plus} onClick={() => openForm('income', { initial: { date: `${month}-01` } })}>Income</Button>
           <Button icon={Plus} onClick={() => openForm('expense', { initial: { date: `${month}-01` } })}>Expense</Button>
         </>
@@ -178,7 +190,7 @@ export default function Budget() {
           </div>
           <div className="grid grid--dashboard">
             <div className="stack">
-              <Card title="Spending overview" subtitle={new Date(`${month}-02`).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })} icon={TrendingUp} action={<button type="button" className="card__link" onClick={() => setBudgetOpen(true)}>Edit limit</button>}>
+              <Card title="Spending overview" subtitle={new Date(`${month}-02`).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })} icon={TrendingUp} action={<button type="button" className="card__link" onClick={openBudgetEditor}>Edit limit</button>}>
                 <div className="finance-hero">
                   <div className="stack" style={{ gap: 12 }}>
                     <div><span className="muted small">Spent so far</span><div className="finance-hero__amount">{money(expenses)}</div></div>
@@ -237,9 +249,9 @@ export default function Budget() {
       {tab === 'budgets' && (
         <div className="grid grid--dashboard">
           <div className="stack">
-            <Card title="Monthly limit" subtitle={formatDate(`${month}-01`, { month: 'long', year: 'numeric' })} icon={Wallet} action={<button type="button" className="card__link" onClick={() => setBudgetOpen(true)}>Edit</button>}>
+            <Card title="Monthly limit" subtitle={formatDate(`${month}-01`, { month: 'long', year: 'numeric' })} icon={Wallet} action={<button type="button" className="card__link" onClick={openBudgetEditor}>Edit</button>}>
               {limit ? <><div className="stat__value">{money(limit)}</div><div style={{ marginTop: 14 }}><ProgressBar value={spentPercent} label={`${money(expenses)} spent`} tone={overspent ? 'danger' : 'sage'} /></div></>
-                : <EmptyState icon={Wallet} title="No limit set" message="Set a monthly spending limit to track progress." action={<Button size="sm" onClick={() => setBudgetOpen(true)}>Set limit</Button>} />}
+                : <EmptyState icon={Wallet} title="No limit set" message="Set a monthly spending limit to track progress." action={<Button size="sm" onClick={openBudgetEditor}>Set limit</Button>} />}
             </Card>
             <Card title="Spending by category" subtitle="Track each category against its budget" icon={TrendingUp}>
               {expenseCategories.filter((category) => budget?.categories?.[category.id]).length === 0 ? (
@@ -275,12 +287,6 @@ export default function Budget() {
 
       {tab === 'savings' && <SavingsTab />}
 
-      <Modal open={budgetOpen} onClose={() => setBudgetOpen(false)} title="Monthly spending limit" size="sm">
-        <form id="budget-quick" onSubmit={(e) => { e.preventDefault(); const value = e.currentTarget.elements.limit.value; if (!(Number(value) > 0)) { toast('Enter a valid limit', 'error'); return } patch(`households/${householdId}/budgets/${month}`, { limit: Number(value), month, updatedBy: me?.uid, updatedAt: stamp() }).then(() => { toast('Budget updated'); setBudgetOpen(false) }).catch((err) => toast(err.message, 'error')) }}>
-          <Field label={`Limit for ${formatDate(`${month}-01`, { month: 'long', year: 'numeric' })} (R)`}><Input name="limit" type="number" min="1" step="0.01" defaultValue={limit || ''} placeholder="0.00" /></Field>
-          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 18 }}><Button variant="ghost" onClick={() => setBudgetOpen(false)}>Cancel</Button><Button type="submit" form="budget-quick">Save</Button></div>
-        </form>
-      </Modal>
     </>
   )
 }
