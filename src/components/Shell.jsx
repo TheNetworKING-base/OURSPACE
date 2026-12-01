@@ -31,10 +31,36 @@ const QUICK = [
   { type: 'contribution', label: 'Savings contribution', icon: Plus },
 ]
 
+const NOTIFICATION_SECTIONS = {
+  note: 'notes',
+  task: 'tasks',
+  taskDone: 'tasks',
+  event: 'calendar',
+  calendar: 'calendar',
+  expense: 'budget',
+  income: 'budget',
+  budget: 'budget',
+  contribution: 'budget',
+  savings: 'budget',
+}
+
+const QUICK_SECTIONS = {
+  event: 'calendar',
+  note: 'notes',
+  partnerNote: 'notes',
+  expense: 'budget',
+  income: 'budget',
+  task: 'tasks',
+  contribution: 'budget',
+}
+
 function NotificationPanel({ onClose }) {
-  const { data, me, householdId, navigate } = useApp()
+  const { data, me, householdId, hiddenSections, navigate, partner } = useApp()
   const toast = useToast()
-  const notifications = data.notifications || []
+  const notifications = (data.notifications || []).filter((notification) => (
+    !NOTIFICATION_SECTIONS[notification.type]
+    || !hiddenSections?.includes(NOTIFICATION_SECTIONS[notification.type])
+  ))
   const mine = [...notifications].filter((n) => n.recipient === me?.uid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   const unread = mine.filter((n) => !n.read).length
 
@@ -48,8 +74,7 @@ function NotificationPanel({ onClose }) {
       window.dispatchEvent(new CustomEvent('ourspace:notes-tab-changed', { detail: { tab: 'from' } }))
     }
     const target = {
-      note: 'notes', task: 'tasks', taskDone: 'tasks', event: 'calendar', calendar: 'calendar',
-      expense: 'budget', income: 'budget', budget: 'budget', contribution: 'budget', savings: 'budget',
+      ...NOTIFICATION_SECTIONS,
     }[notification.type]
     if (target) navigate(target)
     onClose?.()
@@ -75,7 +100,10 @@ function NotificationPanel({ onClose }) {
         {mine.map((notification) => (
           <button type="button" key={notification.id} className={`dropdown__item ${notification.read ? '' : 'unread'}`}
             onClick={() => openNotification(notification)}>
-            <span className={`status-dot ${notification.read ? 'status-dot--off' : ''}`} />
+            <span className="notification__avatar">
+              <Avatar name={partner?.name || 'Partner'} src={partner?.photoURL} size={34} />
+              {!notification.read && <i aria-hidden="true" />}
+            </span>
             <span><strong>{notification.title}</strong><small>{notification.body}</small><small>{relativeTime(notification.createdAt)}</small></span>
           </button>
         ))}
@@ -85,7 +113,7 @@ function NotificationPanel({ onClose }) {
 }
 
 export default function Shell({ children }) {
-  const { me, partner, household, data, section, navigate, openForm, online } = useApp()
+  const { me, partner, household, data, section, hiddenSections = [], navigate, openForm, online } = useApp()
   const toast = useToast()
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
@@ -102,12 +130,21 @@ export default function Shell({ children }) {
     typeof window !== 'undefined' && window.matchMedia?.('(max-width: 900px)').matches ? 66 : 78
   ))
   const notificationsEnabled = me?.preferences?.notifications !== false
-  const unreadNotes = notificationsEnabled
+  const unreadNotes = notificationsEnabled && !hiddenSections.includes('notes')
     ? (data.notes || []).filter((note) => noteDirection(note, me, partner) === 'received' && !note.read).length
     : 0
   const unreadNotifications = notificationsEnabled
-    ? (data.notifications || []).filter((n) => n.recipient === me?.uid && !n.read).length
+    ? (data.notifications || []).filter((notification) => (
+      notification.recipient === me?.uid
+      && !notification.read
+      && (!NOTIFICATION_SECTIONS[notification.type] || !hiddenSections.includes(NOTIFICATION_SECTIONS[notification.type]))
+    )).length
     : 0
+  const visibleNav = NAV.filter(({ id }) => !hiddenSections.includes(id))
+  const visibleQuick = QUICK.filter(({ type }) => (
+    (type !== 'partnerNote' || partner)
+    && (!QUICK_SECTIONS[type] || !hiddenSections.includes(QUICK_SECTIONS[type]))
+  ))
 
   useEffect(() => {
     if (!notifyOpen) return undefined
@@ -163,7 +200,7 @@ export default function Shell({ children }) {
   }, [])
 
   useEffect(() => {
-    if (!me?.uid || !notificationsEnabled) return undefined
+    if (!me?.uid || !notificationsEnabled || hiddenSections.includes('calendar')) return undefined
     const storageKey = `ourspace:event-reminders:${me.uid}`
     let seen
     try { seen = new Set(JSON.parse(localStorage.getItem(storageKey) || '[]')) }
@@ -193,12 +230,16 @@ export default function Shell({ children }) {
         }
         remember(reminderId)
         const minutes = Math.max(1, Math.ceil((startsAt - Date.now()) / 60000))
-        toast(`Coming up: ${event.title} in ${minutes < 60 ? `${minutes} min` : `${Math.ceil(minutes / 60)} hr`}`, 'info')
+        toast(
+          `Coming up: ${event.title} in ${minutes < 60 ? `${minutes} min` : `${Math.ceil(minutes / 60)} hr`}`,
+          'info',
+          { name: partner?.name || me?.name || 'OURSPACE', src: partner?.photoURL || me?.photoURL }
+        )
       }
       checkReminder()
     })
     return () => timers.forEach(clearTimeout)
-  }, [data.calendar, me?.uid, notificationsEnabled, toast])
+  }, [data.calendar, hiddenSections, me?.name, me?.photoURL, me?.uid, notificationsEnabled, partner?.name, partner?.photoURL, toast])
 
   const today = new Date().toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
@@ -212,7 +253,7 @@ export default function Shell({ children }) {
           <span><span className="brand__name">OURSPACE</span><span className="brand__tag">Our shared life</span></span>
         </div>
         <nav className="nav" aria-label="Main navigation">
-          {NAV.map(({ id, label, icon: Icon }) => (
+          {visibleNav.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className={`nav__item ${section === id ? 'is-active' : ''}`} aria-current={section === id ? 'page' : undefined} onClick={() => navigate(id)}>
               <Icon size={18} /><span className="nav__label">{label}</span>
               {id === 'notes' && unreadNotes > 0 && <Badge tone="rose">{unreadNotes}</Badge>}
@@ -285,7 +326,7 @@ export default function Shell({ children }) {
       </div>
 
       <nav className="bottom-nav" aria-label="Mobile navigation">
-        {NAV.map(({ id, label, icon: Icon }) => (
+        {visibleNav.map(({ id, label, icon: Icon }) => (
           <button type="button" key={id} className={`bottom-nav__item ${section === id ? 'is-active' : ''}`} aria-current={section === id ? 'page' : undefined} onClick={() => navigate(id)}>
             <Icon size={19} /><span>{label}</span>
             {id === 'notes' && unreadNotes > 0 && <span className="bottom-nav__badge">{unreadNotes}</span>}
@@ -295,7 +336,7 @@ export default function Shell({ children }) {
 
       {quickOpen && (
         <div id="quick-menu" className="fab-menu" role="menu" ref={quickMenuRef}>
-          {QUICK.filter(({ type }) => type !== 'partnerNote' || partner).map(({ type, label, icon: Icon }) => (
+          {visibleQuick.map(({ type, label, icon: Icon }) => (
             <button type="button" role="menuitem" className="fab-menu__item" key={type} onClick={() => { openForm(type); setQuickOpen(false) }}>
               <span><Icon size={15} /></span>{label}
             </button>
@@ -306,7 +347,7 @@ export default function Shell({ children }) {
         <Plus size={24} />
       </button>
 
-      {notificationsEnabled && <NoteAlerts />}
+      {notificationsEnabled && !hiddenSections.includes('notes') && <NoteAlerts />}
       {notificationsEnabled && <MissedDigest />}
 
       {headerCollapsed && (
