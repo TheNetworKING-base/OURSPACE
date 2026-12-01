@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Bell, Copy, Home as HomeIcon, KeyRound, LogOut, Palette, ShieldCheck, Trash2, Upload, UserRound, Users } from 'lucide-react'
+import {
+  Bell, CalendarDays, Copy, Eye, Home as HomeIcon, Images, KeyRound, ListTodo, LogOut,
+  NotebookPen, Palette, ShieldCheck, Trash2, Upload, UserRound, Users, Wallet,
+} from 'lucide-react'
 import { updatePassword, signOut } from 'firebase/auth'
 import { auth, destroy, getInvite, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
@@ -14,6 +17,14 @@ const ACCENTS = [
   { id: 'blue', label: 'Dusty blue', color: '#7d94a9' },
   { id: 'beige', label: 'Warm beige', color: '#d9c5a6' },
   { id: 'rose', label: 'Dusty rose', color: '#c8848e' },
+]
+
+const HIDEABLE_SECTIONS = [
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { id: 'notes', label: 'Notes', icon: NotebookPen },
+  { id: 'budget', label: 'Budget', icon: Wallet },
+  { id: 'tasks', label: 'To-do', icon: ListTodo },
+  { id: 'gallery', label: 'Gallery', icon: Images },
 ]
 
 async function copyText(value) {
@@ -42,7 +53,7 @@ async function copyText(value) {
 }
 
 export default function Settings() {
-  const { me, partner, household, householdId, data, setTheme } = useApp()
+  const { me, partner, household, householdId, data, hiddenSections, setTheme } = useApp()
   const toast = useToast()
   const [profile, setProfile] = useState({ name: '', photoURL: '', accent: 'sage' })
   const [householdName, setHouseholdName] = useState('')
@@ -150,6 +161,10 @@ export default function Settings() {
   }
 
   const setPref = (key, value) => patch(`users/${me.uid}/preferences`, { [key]: value }).catch((err) => toast(err.message, 'error'))
+  const setSectionVisible = (id, visible) => {
+    const hidden = hiddenSections || []
+    setPref('hiddenSections', visible ? hidden.filter((section) => section !== id) : [...new Set([...hidden, id])])
+  }
   const partnerOnline = Boolean((data.presence || []).find((p) => p.id === partner?.uid)?.online)
   const memberList = (data.members || []).map(normalizeMember)
   const isUsernameAccount = me?.email?.endsWith('@ourspace.app')
@@ -226,6 +241,23 @@ export default function Settings() {
             <Toggle checked={prefs.theme === 'dark'} onChange={(checked) => { setPref('theme', checked ? 'dark' : 'light'); setTheme(checked ? 'dark' : 'light') }} label="Dark mode" description="A softer look for the evenings" />
             <Toggle checked={prefs.notifications !== false} onChange={(checked) => setPref('notifications', checked)} label="Notifications" description="Show unread badges, note pop-ups and event reminders" />
             <div className="settings-row"><div className="settings-row__info"><strong>Currency</strong><small>All amounts are shown in South African Rand</small></div><Badge tone="neutral">ZAR · R</Badge></div>
+          </Card>
+
+          <Card title="Visible sections" subtitle="Choose what appears around OURSPACE" icon={Eye}>
+            <p className="small muted" style={{ lineHeight: 1.55, marginBottom: 8 }}>
+              Hidden sections disappear from navigation, Home shortcuts, and their related reminders. Your saved household data stays untouched and returns when you show a section again.
+            </p>
+            {HIDEABLE_SECTIONS.map(({ id, label, icon: Icon }) => (
+              <div className="settings-section-toggle" key={id}>
+                <Icon size={17} aria-hidden="true" />
+                <Toggle
+                  checked={!(hiddenSections || []).includes(id)}
+                  onChange={(visible) => setSectionVisible(id, visible)}
+                  label={label}
+                  description={hiddenSections?.includes(id) ? 'Hidden from your space' : 'Visible in your space'}
+                />
+              </div>
+            ))}
           </Card>
 
           <Card title="Your partner" subtitle="A quick look at the other half of your space" icon={Users}>
