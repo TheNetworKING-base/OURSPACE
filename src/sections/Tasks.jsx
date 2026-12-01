@@ -49,7 +49,8 @@ export default function Tasks() {
         const sideEffects = [logActivity(householdId, me?.uid, 'completed a task', task.title, 'check')]
         if (task.assignee === 'both' || (task.assignee && task.assignee !== me?.uid)) {
           sideEffects.push(notify({
-            householdId, recipient: partner?.uid, type: 'taskDone', entityId: `${task.id}-${Date.now()}`,
+            householdId, recipient: partner?.uid, sender: me?.uid, senderName: me?.name,
+            type: 'taskDone', entityId: `${task.id}-${Date.now()}`,
             title: 'Task completed', body: `${me?.name || 'Your partner'} finished “${task.title}”`,
           }))
         }
