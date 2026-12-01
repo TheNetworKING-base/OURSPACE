@@ -3,6 +3,7 @@ import { ArrowRight, Heart, X } from 'lucide-react'
 import { notificationId, patch, stamp } from '../firebase/app'
 import { useApp } from '../lib/context'
 import { noteDirection, relativeTime } from '../lib/utils'
+import { Avatar } from './UI'
 
 const AUTO_DISMISS = 7000
 const SEEN_LIMIT = 300
@@ -22,7 +23,7 @@ const writeSeen = (uid, seen) => {
   } catch { /* storage unavailable */ }
 }
 
-function NoteAlert({ note, partnerName, onOpen, onDismiss }) {
+function NoteAlert({ note, partnerName, partnerPhotoURL, onOpen, onDismiss }) {
   const [paused, setPaused] = useState(false)
   const dismissRef = useRef(onDismiss)
   dismissRef.current = onDismiss
@@ -40,7 +41,10 @@ function NoteAlert({ note, partnerName, onOpen, onDismiss }) {
       onMouseLeave={() => setPaused(false)}
     >
       <button type="button" className="note-alert__content" onClick={onOpen}>
-        <span className="note-alert__icon"><Heart size={17} /></span>
+        <span className="note-alert__avatar">
+          <Avatar name={partnerName} src={partnerPhotoURL} size={38} />
+          <span className="note-alert__avatar-badge" aria-hidden="true"><Heart size={10} fill="currentColor" /></span>
+        </span>
         <span className="note-alert__text">
           <span className="note-alert__eyebrow">New note from {partnerName}</span>
           <strong>{note.title || 'A note for you'}</strong>
@@ -114,6 +118,7 @@ export default function NoteAlerts() {
   }
 
   const partnerName = partner?.name || 'your partner'
+  const partnerPhotoURL = partner?.photoURL
   const visible = queue.slice(0, 3)
   const extra = queue.length - visible.length
 
@@ -124,6 +129,7 @@ export default function NoteAlerts() {
           key={note.id}
           note={note}
           partnerName={partnerName}
+          partnerPhotoURL={partnerPhotoURL}
           onOpen={() => open(note)}
           onDismiss={() => dismiss(note.id)}
         />
