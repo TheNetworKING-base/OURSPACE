@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { CalendarDays, Heart, NotebookPen, PiggyBank, Receipt, Target, Wallet } from 'lucide-react'
 import {
-  Badge, Button, Field, Input, Modal, Select, Textarea, Toggle, useToast,
+  Badge, Button, ConfirmDialog, Field, Input, Modal, Select, Textarea, Toggle, useToast,
 } from './UI'
 import {
   BUDGET_CATEGORIES, EVENT_CATEGORIES, NOTE_COLORS, addDays, dateKey,
 } from '../lib/utils'
-import { create, destroy, logActivity, notificationId, notify, patch, stamp, write } from '../firebase/app'
+import { create, destroy, logActivity, notificationId, notify, patch, stamp } from '../firebase/app'
 
 function useFormState(initial) {
   const [value, setValue] = useState(initial)
@@ -16,21 +16,37 @@ function useFormState(initial) {
 }
 
 function FormFooter({ onClose, busy, submitLabel, deleteLabel, onDelete, formId }) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
   return (
     <>
-      {onDelete && <Button variant="danger" onClick={onDelete} disabled={busy}>{deleteLabel || 'Delete'}</Button>}
+      {onDelete && <Button variant="danger" onClick={() => setConfirmDelete(true)} disabled={busy}>{deleteLabel || 'Delete'}</Button>}
       <span style={{ flex: 1 }} />
       <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
       <Button type="submit" form={formId} disabled={busy}>{busy ? 'Saving…' : submitLabel || 'Save'}</Button>
+      {onDelete && (
+        <ConfirmDialog
+          open={confirmDelete}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={onDelete}
+          title="Delete this item?"
+          message="This item (or the selected recurring series) will be removed for both of you. This cannot be undone."
+        />
+      )}
     </>
   )
 }
 
 const assigneeOptions = (me, partner) => [
-  { value: me?.uid, label: me?.name || 'Me' },
-  { value: partner?.uid, label: partner?.name || 'Partner' },
+  ...(me?.uid ? [{ value: me.uid, label: me.name || 'Me' }] : []),
+  ...(partner?.uid ? [{ value: partner.uid, label: partner.name || 'Partner' }] : []),
   { value: 'both', label: 'Both of us' },
 ]
+
+const runSideEffects = (operations, toast, warning = '') => {
+  Promise.allSettled(operations).then((results) => {
+    if (warning && results.some((result) => result.status === 'rejected')) toast(warning, 'info')
+  })
+}
 
 export function EventForm({ open, onClose, householdId, me, partner, events = [], item, initial }) {
   const start = initial?.startDate || dateKey()
@@ -77,33 +93,41 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
           void id; void createdAt
           await patch(`households/${householdId}/calendar/${item.id}`, rest)
         }
-        await logActivity(householdId, me?.uid, 'updated an event', payload.title, 'calendar')
+        runSideEffects([logActivity(householdId, me?.uid, 'updated an event', payload.title, 'calendar')], toast)
       } else {
         const seriesId = v.recurrence === 'none' ? null : `series-${Date.now()}`
         const occurrences = []
         const count = v.recurrence === 'daily' ? 30 : v.recurrence === 'weekly' ? 26 : v.recurrence === 'monthly' ? 12 : 1
+        const durationDays = v.endDate && v.endDate !== v.startDate
+          ? Math.max(0, Math.round((new Date(`${v.endDate}T00:00:00`) - new Date(`${v.startDate}T00:00:00`)) / 86400000))
+          : 0
         for (let i = 0; i < count; i += 1) {
           const offset = v.recurrence === 'daily' ? i : v.recurrence === 'weekly' ? i * 7 : 0
           let date = v.startDate
           if (offset) date = dateKey(addDays(new Date(`${v.startDate}T00:00:00`), offset))
           if (v.recurrence === 'monthly' && i) {
-            const [y, m] = v.startDate.split('-').map(Number)
-            const next = new Date(y, m - 1 + i, new Date(`${v.startDate}T00:00:00`).getDate())
+            const [y, m, d] = v.startDate.split('-').map(Number)
+            const monthStart = new Date(y, m - 1 + i, 1)
+            const lastDay = new Date(y, m + i, 0).getDate()
+            const next = new Date(monthStart.getFullYear(), monthStart.getMonth(), Math.min(d, lastDay))
             date = dateKey(next)
           }
           occurrences.push({
             ...payload, startDate: date,
-            endDate: v.endDate && v.endDate !== v.startDate && offset ? dateKey(addDays(new Date(`${v.endDate}T00:00:00`), offset)) : v.endDate,
+            endDate: durationDays ? dateKey(addDays(new Date(`${date}T00:00:00`), durationDays)) : date,
             seriesId, createdAt: stamp(),
           })
         }
-        await Promise.all(occurrences.map((entry) => create(`households/${householdId}/calendar`, entry)))
+        const eventIds = await Promise.all(occurrences.map((entry) => create(`households/${householdId}/calendar`, entry)))
         const recipient = v.assignee === 'both' ? partner?.uid : v.assignee === me?.uid ? partner?.uid : me?.uid
-        await notify({
-          householdId, recipient, type: 'calendar', entityId: seriesId || `${v.startDate}-${v.title}`,
+        const notification = notify({
+          householdId, recipient, type: 'calendar', entityId: seriesId || eventIds[0],
           title: 'Calendar update', body: `${me?.name || 'Your partner'} added “${payload.title}”`,
         })
-        await logActivity(householdId, me?.uid, 'added an event', payload.title, 'calendar')
+        runSideEffects([
+          notification,
+          logActivity(householdId, me?.uid, 'added an event', payload.title, 'calendar'),
+        ], toast, 'Event saved, but some shared updates may not have synced.')
       }
       toast('Event saved')
       onClose()
@@ -121,10 +145,14 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
         const seriesEvents = events.filter((e) => e.seriesId === item.seriesId)
         await Promise.all(seriesEvents.map((entry) => destroy(`households/${householdId}/calendar/${entry.id}`)))
       } else await destroy(`households/${householdId}/calendar/${item.id}`)
-      await logActivity(householdId, me?.uid, 'deleted an event', item.title, 'calendar')
+      runSideEffects([logActivity(householdId, me?.uid, 'deleted an event', item.title, 'calendar')], toast)
       toast('Event deleted')
       onClose()
-    } catch (err) { toast(err?.message || 'Could not delete the event', 'error') }
+      return true
+    } catch (err) {
+      toast(err?.message || 'Could not delete the event', 'error')
+      return false
+    }
     finally { form.setBusy(false) }
   }
 
@@ -160,7 +188,7 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
             {assigneeOptions(me, partner).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </Select>
         </Field>
-        <Field label="Repeats">
+        <Field label="Repeats" hint="Creates 30 daily, 26 weekly, or 12 monthly events.">
           <Select value={v.recurrence} onChange={(e) => set('recurrence', e.target.value)}>
             <option value="none">Does not repeat</option>
             <option value="daily">Daily</option>
@@ -168,7 +196,7 @@ export function EventForm({ open, onClose, householdId, me, partner, events = []
             <option value="monthly">Monthly</option>
           </Select>
         </Field>
-        <Field label="Reminder">
+        <Field label="Reminder" hint="Shown in OURSPACE while the app is open.">
           <Select value={v.reminder} onChange={(e) => set('reminder', e.target.value)}>
             <option value="none">No reminder</option>
             <option value="30m">30 minutes before</option>
@@ -230,16 +258,18 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
       }
       if (item) {
         await patch(`households/${householdId}/notes/${item.id}`, { ...payload, editedAt: stamp() })
+        runSideEffects([logActivity(householdId, me?.uid, 'edited a note', payload.title, 'notebook')], toast)
       } else {
         const noteId = await create(`households/${householdId}/notes`, { ...payload, createdAt: stamp() })
+        const sideEffects = [logActivity(householdId, me?.uid, 'wrote a note', payload.title, 'notebook')]
         if (isPartnerNote && recipient) {
-          await notify({
+          sideEffects.push(notify({
             householdId, recipient, type: 'note', entityId: noteId,
             title: 'A note for you', body: `${me?.name || 'Your partner'} sent you “${payload.title}”`,
-          })
+          }))
         }
+        runSideEffects(sideEffects, toast, 'Note saved, but some shared updates may not have synced.')
       }
-      await logActivity(householdId, me?.uid, item ? 'edited a note' : 'wrote a note', payload.title, 'notebook')
       toast(item ? 'Note updated' : isPartnerNote ? 'Note sent' : 'Note saved')
       onClose()
     } catch (err) { toast(err?.message || 'Could not save the note', 'error') }
@@ -250,7 +280,7 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
     form.setBusy(true)
     try {
       await destroy(`households/${householdId}/notes/${item.id}`)
-      if (item.kind === 'partner' && item.author === me?.uid && partner?.uid) {
+      if (['partner', 'private', 'personal'].includes(item.kind || item.type) && item.author === me?.uid && partner?.uid) {
         await Promise.allSettled([
           destroy(`households/${householdId}/notifications/${notificationId('note', item.id, partner.uid)}`),
           destroy(`households/${householdId}/notifications/note__general__${partner.uid}`),
@@ -258,7 +288,11 @@ export function NoteForm({ open, onClose, householdId, me, partner, item, initia
       }
       toast('Note deleted')
       onClose()
-    } catch (err) { toast(err?.message || 'Could not delete the note', 'error') }
+      return true
+    } catch (err) {
+      toast(err?.message || 'Could not delete the note', 'error')
+      return false
+    }
     finally { form.setBusy(false) }
   }
 
@@ -322,19 +356,22 @@ export function TransactionForm({ open, onClose, householdId, me, partner, item,
         ...v, title: v.title.trim(), amount: Number(v.amount), category,
         author: item?.author || me?.uid, updatedAt: stamp(),
       }
+      let notification = Promise.resolve()
       if (item) {
         const { id, createdAt, ...rest } = payload
         void id; void createdAt
         await patch(`households/${householdId}/transactions/${item.id}`, rest)
       } else {
-        await create(`households/${householdId}/transactions`, { ...payload, createdAt: stamp() })
-        await notify({
-          householdId, recipient: partner?.uid, type: 'budget', entityId: '',
+        const transactionId = await create(`households/${householdId}/transactions`, { ...payload, createdAt: stamp() })
+        notification = notify({
+          householdId, recipient: partner?.uid, type: v.kind, entityId: transactionId,
           title: v.kind === 'income' ? 'Income recorded' : 'New expense',
           body: `${me?.name || 'Your partner'} added ${payload.title} (R${payload.amount})`,
         })
       }
-      await logActivity(householdId, me?.uid, item ? 'updated a transaction' : v.kind === 'income' ? 'added income' : 'added an expense', payload.title, 'wallet')
+      const activity = logActivity(householdId, me?.uid, item ? 'updated a transaction' : v.kind === 'income' ? 'added income' : 'added an expense', payload.title, 'wallet')
+      if (item) runSideEffects([activity], toast)
+      else runSideEffects([notification, activity], toast, 'Transaction saved, but some shared updates may not have synced.')
       toast('Transaction saved')
       onClose()
     } catch (err) { toast(err?.message || 'Could not save the transaction', 'error') }
@@ -347,7 +384,11 @@ export function TransactionForm({ open, onClose, householdId, me, partner, item,
       await destroy(`households/${householdId}/transactions/${item.id}`)
       toast('Transaction deleted')
       onClose()
-    } catch (err) { toast(err?.message || 'Could not delete the transaction', 'error') }
+      return true
+    } catch (err) {
+      toast(err?.message || 'Could not delete the transaction', 'error')
+      return false
+    }
     finally { form.setBusy(false) }
   }
 
@@ -411,19 +452,21 @@ export function TaskForm({ open, onClose, householdId, me, partner, item, initia
       const payload = {
         ...v, title: v.title.trim(), author: item?.author || me?.uid, updatedAt: stamp(),
       }
+      let notification = Promise.resolve()
       if (item) {
         const { id, createdAt, ...rest } = payload
         void id; void createdAt
         await patch(`households/${householdId}/tasks/${item.id}`, rest)
       } else {
-        await create(`households/${householdId}/tasks`, { ...payload, createdAt: stamp(), completedAt: null })
+        const taskId = await create(`households/${householdId}/tasks`, { ...payload, createdAt: stamp(), completedAt: null })
         const recipient = v.assignee === 'both' ? partner?.uid : v.assignee === me?.uid ? partner?.uid : me?.uid
-        await notify({
-          householdId, recipient, type: 'task', entityId: '', title: 'New task',
+        notification = notify({
+          householdId, recipient, type: 'task', entityId: taskId, title: 'New task',
           body: `${me?.name || 'Your partner'} assigned “${payload.title}”${v.assignee === 'both' ? ' to both of you' : ' to you'}`,
         })
       }
-      await logActivity(householdId, me?.uid, item ? 'updated a task' : 'added a task', payload.title, 'check')
+      const activity = logActivity(householdId, me?.uid, item ? 'updated a task' : 'added a task', payload.title, 'check')
+      runSideEffects([notification, activity], toast, item ? '' : 'Task saved, but some shared updates may not have synced.')
       toast('Task saved')
       onClose()
     } catch (err) { toast(err?.message || 'Could not save the task', 'error') }
@@ -436,7 +479,11 @@ export function TaskForm({ open, onClose, householdId, me, partner, item, initia
       await destroy(`households/${householdId}/tasks/${item.id}`)
       toast('Task deleted')
       onClose()
-    } catch (err) { toast(err?.message || 'Could not delete the task', 'error') }
+      return true
+    } catch (err) {
+      toast(err?.message || 'Could not delete the task', 'error')
+      return false
+    }
     finally { form.setBusy(false) }
   }
 
@@ -493,7 +540,7 @@ export function SavingsForm({ open, onClose, householdId, me, item }) {
         await patch(`households/${householdId}/savings/${item.id}`, rest)
       } else {
         await create(`households/${householdId}/savings`, { ...payload, createdAt: stamp() })
-        await logActivity(householdId, me?.uid, 'created a savings goal', payload.title, 'piggy')
+        runSideEffects([logActivity(householdId, me?.uid, 'created a savings goal', payload.title, 'piggy')], toast)
       }
       toast('Savings goal saved')
       onClose()
@@ -540,15 +587,17 @@ export function ContributionForm({ open, onClose, householdId, me, partner, goal
     if (!(Number(amount) > 0)) { setError('Enter an amount greater than zero'); return }
     setBusy(true)
     try {
-      await create(`households/${householdId}/savings/${goalId}/contributions`, {
+      const contributionId = await create(`households/${householdId}/savings/${goalId}/contributions`, {
         amount: Number(amount), date, note, by, author: me?.uid, createdAt: stamp(),
       })
       const goal = goals.find((g) => g.id === goalId)
-      await logActivity(householdId, me?.uid, 'added to savings', `${goal?.title || 'a goal'} · R${Number(amount)}`, 'piggy')
-      await notify({
-        householdId, recipient: partner?.uid, type: 'savings', entityId: goalId,
+      runSideEffects([
+        logActivity(householdId, me?.uid, 'added to savings', `${goal?.title || 'a goal'} · R${Number(amount)}`, 'piggy'),
+        notify({
+        householdId, recipient: partner?.uid, type: 'contribution', entityId: contributionId,
         title: 'Savings contribution', body: `${me?.name || 'Your partner'} added R${Number(amount)} to ${goal?.title || 'a goal'}`,
-      })
+        }),
+      ], toast, 'Contribution saved, but some shared updates may not have synced.')
       toast('Contribution added')
       onClose()
     } catch (err) { toast(err?.message || 'Could not save the contribution', 'error') }
@@ -589,13 +638,17 @@ export function BudgetForm({ open, onClose, householdId, me, month, item }) {
 
   const save = async (event) => {
     event.preventDefault()
-    if (!(Number(value.limit) > 0)) { setErrors({ limit: 'Enter a monthly limit' }); return }
+    const nextErrors = {}
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value.month)) nextErrors.month = 'Choose a valid month'
+    if (!(Number(value.limit) > 0)) nextErrors.limit = 'Enter a monthly limit'
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length) return
     setBusy(true)
     try {
-      await write(`households/${householdId}/budgets/${value.month}`, {
+      await patch(`households/${householdId}/budgets/${value.month}`, {
         limit: Number(value.limit), month: value.month, updatedBy: me?.uid, updatedAt: stamp(),
       })
-      await logActivity(householdId, me?.uid, 'updated the budget', `R${Number(value.limit)} for ${value.month}`, 'wallet')
+      runSideEffects([logActivity(householdId, me?.uid, 'updated the budget', `R${Number(value.limit)} for ${value.month}`, 'wallet')], toast)
       toast('Budget updated')
       onClose()
     } catch (err) { toast(err?.message || 'Could not save the budget', 'error') }
@@ -605,7 +658,7 @@ export function BudgetForm({ open, onClose, householdId, me, month, item }) {
     <Modal open={open} onClose={onClose} title="Monthly budget" subtitle="Set a spending limit that feels right."
       footer={<FormFooter formId="budget-form" onClose={onClose} busy={busy} submitLabel="Save budget" />}>
       <form onSubmit={save} className="form-grid" id="budget-form">
-        <Field label="Month"><Input type="month" value={value.month} onChange={(e) => setValue((p) => ({ ...p, month: e.target.value }))} /></Field>
+        <Field label="Month" required error={errors.month}><Input type="month" value={value.month} onChange={(e) => setValue((p) => ({ ...p, month: e.target.value }))} aria-invalid={Boolean(errors.month)} /></Field>
         <Field label="Spending limit (R)" required error={errors.limit}>
           <Input type="number" min="1" step="0.01" inputMode="decimal" value={value.limit} onChange={(e) => setValue((p) => ({ ...p, limit: e.target.value }))} />
         </Field>
