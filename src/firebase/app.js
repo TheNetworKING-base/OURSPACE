@@ -13,27 +13,19 @@ export const db = getDatabase(app)
 export const dbRef = (path) => ref(db, path)
 export const read = (path) => get(dbRef(path))
 
-const changed = () => {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('ourspace:data-changed'))
-}
-
 export const write = async (path, value) => {
   await set(dbRef(path), value)
-  changed()
 }
 export const patch = async (path, value) => {
   await update(dbRef(path), value)
-  changed()
 }
 export const create = async (path, value) => {
   const node = push(dbRef(path))
   await set(node, value)
-  changed()
   return node.key
 }
 export const destroy = async (path) => {
   await remove(dbRef(path))
-  changed()
 }
 export const listen = (path, callback, onError) => onValue(dbRef(path), callback, onError)
 export const stamp = () => serverTimestamp()
@@ -60,7 +52,8 @@ export const notificationId = (type, entityId, recipient) => `${type}__${entityI
 
 export async function notify({ householdId, recipient, type, title, body, entityId = '' }) {
   if (!householdId || !recipient || !type) return
-  const id = notificationId(type, entityId, recipient)
+  const uniqueEntity = entityId || `event-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const id = notificationId(type, uniqueEntity, recipient)
   await write(`households/${householdId}/notifications/${id}`, {
     id, recipient, type, title, body, entityId, read: false, createdAt: stamp(),
   })
