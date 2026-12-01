@@ -3,6 +3,7 @@ import {
   ArrowRight, CalendarDays, Check, CheckCircle2, Download, Heart, LockKeyhole,
   MessageCircle, Sparkles, Wallet, X,
 } from 'lucide-react'
+import CreatorCredit from '../components/CreatorCredit'
 
 const FEATURES = [
   {
@@ -235,14 +236,13 @@ export default function Landing({ onLogin, onStart }) {
             <button type="button" className="landing-button landing-button--primary" onClick={onStart}>Create your space <ArrowRight size={17} /></button>
             <button type="button" className="landing-button landing-button--quiet" onClick={installApp}><Download size={16} /> Install OURSPACE</button>
           </div>
-          <span className="landing-final__login">Already have an account? <button type="button" onClick={onLogin}>Sign in</button></span>
         </section>
       </main>
 
       <footer className="landing-footer">
         <a className="landing-brand" href="#/" aria-label="OURSPACE home"><span className="landing-brand__mark"><Sparkles size={15} /></span><span>OURSPACE</span></a>
         <span>A little space for the life you share.</span>
-        <button type="button" onClick={onLogin}>Sign in <ArrowRight size={13} /></button>
+        <CreatorCredit className="creator-credit--landing" />
       </footer>
 
       {installMessage && (
