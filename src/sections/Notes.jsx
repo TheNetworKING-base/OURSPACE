@@ -46,6 +46,7 @@ function NoteCard({ note, perspective, canEdit, onEdit, onDelete }) {
 
   const markRead = () => {
     patch(`households/${householdId}/notes/${note.id}`, { read: true, readAt: stamp() }).catch((err) => toast(err.message, 'error'))
+    patch(`households/${householdId}/notifications/${notificationId('note', note.id, me?.uid)}`, { read: true }).catch(() => {})
   }
 
   return (
@@ -136,14 +137,16 @@ export default function Notes() {
   const deleteNote = async (note) => {
     try {
       await destroy(`households/${householdId}/notes/${note.id}`)
-      if (note.kind === 'partner' && note.author === me?.uid && partner?.uid) {
+      if (['partner', 'private', 'personal'].includes(note.kind || note.type) && note.author === me?.uid && partner?.uid) {
         await Promise.allSettled([
           destroy(`households/${householdId}/notifications/${notificationId('note', note.id, partner.uid)}`),
           destroy(`households/${householdId}/notifications/note__general__${partner.uid}`),
         ])
       }
       toast('Note deleted')
+      return true
     } catch (err) { toast(err.message, 'error') }
+    return false
   }
 
   const composeLabel = tab === 'shared' ? 'Write a shared note' : tab === 'to' ? (canWritePartner ? `Write to ${partnerName}` : 'Write a note') : (received.length ? 'Write back' : 'Write a note')
