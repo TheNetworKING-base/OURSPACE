@@ -7,8 +7,8 @@ import {
   createUserWithEmailAndPassword, getAuth, sendPasswordResetEmail, signInWithEmailAndPassword,
   signOut, updateProfile,
 } from 'firebase/auth'
-import { getDatabase, ref, set, update } from 'firebase/database'
-import { app, auth, create, getInvite, makeCode, patch, stamp, write } from '../firebase/app'
+import { getDatabase, ref, set as setDatabase, update } from 'firebase/database'
+import { app, auth, create, destroy, getInvite, makeCode, patch, stamp, write } from '../firebase/app'
 import { Button, Field, Input, useToast } from '../components/UI'
 
 function Brand() {
@@ -35,6 +35,12 @@ function friendlyError(err) {
       return `Add ${window.location.hostname} to Firebase → Authentication → Settings → Authorized domains, then try again.`
     case 'auth/operation-not-allowed':
       return 'Email/Password sign-in is switched off. Enable it in Firebase → Authentication → Sign-in method.'
+    case 'auth/invalid-email':
+      return 'That email address is not valid.'
+    case 'auth/weak-password':
+      return 'Choose a stronger password with at least 6 characters.'
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Contact your household administrator.'
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
       return 'That username/email or password is incorrect.'
@@ -79,7 +85,17 @@ export function AuthScreen() {
     event.preventDefault()
     setError('')
     const isPartner = mode === 'partner'
-    if (!isPartner && mode !== 'forgot' && (!form.email.trim() || !/^\S+@\S+\.\S+$/.test(form.email))) { setError('Enter a valid email address'); return }
+    const identifier = form.email.trim()
+    if (mode === 'forgot' && !/^\S+@\S+\.\S+$/.test(identifier)) { setError('Enter the email address on your account'); return }
+    if (mode === 'register' && !/^\S+@\S+\.\S+$/.test(identifier)) { setError('Enter a valid email address'); return }
+    if (mode === 'login' && (!identifier || (identifier.includes('@') && !/^\S+@\S+\.\S+$/.test(identifier)))) {
+      setError('Enter a valid username or email address')
+      return
+    }
+    if (mode === 'login' && !identifier.includes('@') && (identifier.length < 2 || identifier.length > 40)) {
+      setError('Enter your username or email address')
+      return
+    }
     if (mode === 'forgot') {
       setBusy(true)
       try { await sendPasswordResetEmail(auth, form.email.trim()); setSent(true) }
@@ -90,6 +106,10 @@ export function AuthScreen() {
     if (!form.password) { setError('Enter your password'); return }
     if (mode === 'register' || isPartner) {
       if (form.name.trim().length < 2) { setError(isPartner ? 'Enter a username' : 'Enter your name'); return }
+      if (isPartner && !/^[a-z0-9]{3,24}$/i.test(form.name.trim())) {
+        setError('Use a username with 3–24 letters or numbers')
+        return
+      }
       if (form.password.length < 6) { setError('Use at least 6 characters for your password'); return }
       if (mode === 'register' && form.password !== form.confirm) { setError('Passwords do not match'); return }
     }
@@ -105,13 +125,18 @@ export function AuthScreen() {
         const credential = await createUserWithEmailAndPassword(setupAuth, email, form.password)
         const uid = credential.user.uid
         await updateProfile(credential.user, { displayName: username })
-        await set(ref(setupDb, `users/${uid}`), {
+        await setDatabase(ref(setupDb, `users/${uid}`), {
           name: username, email: '', photoURL: '', householdId: join.householdId, createdAt: stamp(),
           preferences: { theme: 'light', notifications: true, currency: 'ZAR', accent: 'sage' },
         })
-        await update(ref(setupDb, `households/${join.householdId}/members/${uid}`), {
-          uid, name: username, email: '', photoURL: '', role: 'member', joinedAt: stamp(),
-        })
+        try {
+          await update(ref(setupDb, `households/${join.householdId}/members/${uid}`), {
+            uid, name: username, email: '', photoURL: '', role: 'member', joinedAt: stamp(),
+          })
+        } catch (err) {
+          await update(ref(setupDb, `users/${uid}`), { householdId: null }).catch(() => {})
+          throw err
+        }
         await update(ref(setupDb, `inviteCodes/${join.inviteCode}`), { seats: 2 }).catch(() => {})
         await signInWithEmailAndPassword(auth, email, form.password)
         sessionStorage.removeItem(JOIN_KEY)
@@ -154,19 +179,19 @@ export function AuthScreen() {
         <div className="auth-card">
           <span className="brand__mark" style={{ marginBottom: 22 }}><Sparkles size={19} /></span>
           <h1>{mode === 'partner' ? 'Add your profile' : mode === 'register' ? 'Create your space' : mode === 'forgot' ? 'Reset password' : 'Welcome back'}</h1>
-          <p>{mode === 'partner' ? `Joining ${join?.name || 'your partner’s space'} — just a username and password.` : mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in.' : 'Sign in to see what the two of you have planned.'}</p>
-          {error && <div className="auth-error">{error}</div>}
-          {sent && <div className="auth-note">Check your inbox for the password reset link.</div>}
+          <p>{mode === 'partner' ? `Joining ${join?.name || 'your partner’s space'} — just a username and password.` : mode === 'register' ? 'Start your shared home in a few simple steps.' : mode === 'forgot' ? 'We will email you a link to get back in. Username-only profiles cannot receive reset emails.' : 'Sign in to see what the two of you have planned.'}</p>
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          {sent && <div className="auth-note" role="status">Check your inbox for the password reset link.</div>}
           <form onSubmit={submit}>
             {(mode === 'register' || mode === 'partner') && (
-              <Field label={mode === 'partner' ? 'Username' : 'Your name'} required><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={mode === 'partner' ? 'Your username' : 'First name'} autoComplete="given-name" /></Field>
+              <Field label={mode === 'partner' ? 'Username' : 'Your name'} required><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={mode === 'partner' ? 'Your username' : 'First name'} autoComplete={mode === 'partner' ? 'username' : 'given-name'} minLength={mode === 'partner' ? 3 : 2} maxLength={mode === 'partner' ? 24 : 80} required /></Field>
             )}
-            {mode !== 'partner' && <Field label="Email address" required><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@example.com" autoComplete="email" /></Field>}
+            {mode !== 'partner' && <Field label={mode === 'login' ? 'Email or username' : 'Email address'} required><Input type={mode === 'login' ? 'text' : 'email'} value={form.email} onChange={(e) => set('email', e.target.value)} placeholder={mode === 'login' ? 'you@example.com or username' : 'you@example.com'} autoComplete={mode === 'login' ? 'username' : 'email'} autoCapitalize="none" spellCheck={false} required /></Field>}
             {mode !== 'forgot' && (
-              <Field label="Password" required><Input type="password" value={form.password} onChange={(e) => set('password', e.target.value)} placeholder="••••••••" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></Field>
+              <Field label="Password" required><Input type="password" value={form.password} onChange={(e) => set('password', e.target.value)} placeholder="••••••••" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 6} required /></Field>
             )}
             {mode === 'register' && (
-              <Field label="Confirm password" required><Input type="password" value={form.confirm} onChange={(e) => set('confirm', e.target.value)} placeholder="••••••••" autoComplete="new-password" /></Field>
+              <Field label="Confirm password" required><Input type="password" value={form.confirm} onChange={(e) => set('confirm', e.target.value)} placeholder="••••••••" autoComplete="new-password" minLength={6} required /></Field>
             )}
             <Button type="submit" className="btn--block" disabled={busy} icon={ArrowRight}>
               {busy ? 'One moment…' : mode === 'partner' ? 'Add profile' : mode === 'register' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
@@ -193,12 +218,18 @@ export function HouseholdSetup({ user, profile, onLogout }) {
   const toast = useToast()
 
   const finish = async (householdId, householdName, role = 'member') => {
-    await patch(`users/${user.uid}`, { householdId, displayName: profile?.name || user.displayName || '' })
-    await patch(`households/${householdId}/members/${user.uid}`, {
+    const memberPath = `households/${householdId}/members/${user.uid}`
+    await patch(memberPath, {
       uid: user.uid, name: profile?.name || user.displayName || 'Member',
       email: user.email, photoURL: profile?.photoURL || '', role,
       joinedAt: stamp(),
     })
+    try {
+      await patch(`users/${user.uid}`, { householdId })
+    } catch (err) {
+      if (role !== 'owner') await destroy(memberPath).catch(() => {})
+      throw err
+    }
     toast(`Welcome to ${householdName}`)
   }
 
@@ -207,20 +238,33 @@ export function HouseholdSetup({ user, profile, onLogout }) {
     if (name.trim().length < 2) { setError('Give your household a name'); return }
     setBusy(true)
     setError('')
+    let householdIdToClean = ''
+    let inviteCodeToClean = ''
     try {
       const inviteCode = makeCode()
+      inviteCodeToClean = inviteCode
+      const owner = {
+        uid: user.uid, name: profile?.name || user.displayName || 'Member',
+        email: user.email || '', photoURL: profile?.photoURL || '', role: 'owner', joinedAt: stamp(),
+      }
       const id = await create('households', {
         name: name.trim(), inviteCode, createdBy: user.uid, createdAt: stamp(),
+        members: { [user.uid]: owner },
       })
+      householdIdToClean = id
       await write(`inviteCodes/${inviteCode}`, { householdId: id, name: name.trim(), seats: 1, createdAt: stamp() })
       await finish(id, name.trim(), 'owner')
-    } catch (err) { setError(err?.code === 'PERMISSION_DENIED' ? 'Permission denied — the database rules need publishing once. Open the Firebase console, paste the rules from the repo, then try again.' : err?.message || 'Could not create your household') }
+    } catch (err) {
+      if (householdIdToClean) await destroy(`households/${householdIdToClean}`).catch(() => {})
+      if (inviteCodeToClean) await destroy(`inviteCodes/${inviteCodeToClean}`).catch(() => {})
+      setError(err?.code === 'PERMISSION_DENIED' ? 'Permission denied — the database rules need publishing once. Open the Firebase console, paste the rules from the repo, then try again.' : err?.message || 'Could not create your household')
+    }
     finally { setBusy(false) }
   }
 
   const joinHousehold = async (event) => {
     event.preventDefault()
-    if (code.trim().length < 6) { setError('Enter the 6-character invitation code'); return }
+    if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code.trim().toUpperCase())) { setError('Enter the 6-character invitation code'); return }
     setBusy(true)
     setError('')
     try {
@@ -230,6 +274,7 @@ export function HouseholdSetup({ user, profile, onLogout }) {
       if (!inviteData?.householdId) { setError('No household found with that code'); setBusy(false); return }
       if (Number(inviteData.seats || 1) >= 2) { setError('This household already has two members'); setBusy(false); return }
       await finish(inviteData.householdId, inviteData.name || 'your household')
+      await update(ref(getDatabase(app), `inviteCodes/${normalized}`), { seats: 2 }).catch(() => {})
     } catch (err) { setError(err?.code === 'PERMISSION_DENIED' ? 'Permission denied — the database rules need publishing once. Open the Firebase console, paste the rules from the repo, then try again.' : err?.message || 'Could not join the household') }
     finally { setBusy(false) }
   }
@@ -246,7 +291,7 @@ export function HouseholdSetup({ user, profile, onLogout }) {
           <span className="brand__mark" style={{ marginBottom: 22 }}><Home size={19} /></span>
           <h1>Set up your household</h1>
           <p>Signed in as {profile?.name || user.email}. One of you creates the space, the other joins with the code.</p>
-          {error && <div className="auth-error">{error}</div>}
+          {error && <div className="auth-error" role="alert">{error}</div>}
           {!choice && (
             <div className="setup-choice">
               <button type="button" className="setup-choice__button setup-choice__button--primary" onClick={() => setChoice('create')}>
@@ -271,7 +316,7 @@ export function HouseholdSetup({ user, profile, onLogout }) {
           )}
           {choice === 'join' && (
             <form onSubmit={joinHousehold}>
-              <Field label="Invitation code" required hint="Six letters and numbers from your partner"><Input className="code-input" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC123" /></Field>
+              <Field label="Invitation code" required hint="Six letters and numbers from your partner"><Input className="code-input" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, ''))} placeholder="ABC123" autoCapitalize="characters" spellCheck={false} /></Field>
               <Button type="submit" className="btn--block" disabled={busy}>{busy ? 'Joining…' : 'Join household'}</Button>
               <Button variant="ghost" className="btn--block" onClick={() => setChoice(null)}>Back</Button>
             </form>
